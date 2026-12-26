@@ -30,6 +30,18 @@ function pistonUrl(): string | null {
   }
 }
 
+/** How long to wait for self-hosted Piston, including time queued behind other jobs during big contests. */
+function pistonTimeoutMs(): number {
+  const raw = Number(process.env.PISTON_TIMEOUT_MS);
+  return Number.isFinite(raw) && raw >= 5_000 ? raw : 12_000;
+}
+
+/** On-prem: never run student code outside the Piston sandbox (no local spawn, no public runners). */
+function sandboxOnly(): boolean {
+  const flag = process.env.CODING_SANDBOX_ONLY?.trim().toLowerCase();
+  return (flag === '1' || flag === 'true') && Boolean(pistonUrl());
+}
+
 function wandboxDisabled(): boolean {
   return process.env.CODING_DISABLE_WANDBOX === '1' || process.env.CODING_DISABLE_WANDBOX === 'true';
 }
@@ -267,12 +279,21 @@ export async function executeCode(
   const piston = pistonUrl();
   if (piston) {
     try {
-      const pistonResult = await executeViaPiston(languageId, sourceCode, stdin, piston);
-      if (!localRuntimeMissing(pistonResult)) {
+      const pistonResult = await executeViaPiston(
+        languageId,
+        sourceCode,
+        stdin,
+        piston,
+        pistonTimeoutMs(),
+      );
+      if (!localRuntimeMissing(pistonResult) || sandboxOnly()) {
         return pistonResult;
       }
-    } catch {
-      /* local / remote */
+    } catch (error) {
+      if (sandboxOnly()) {
+        const msg = error instanceof Error ? error.message : 'Code runner busy';
+        return softFailure(languageId, msg, started);
+      }
     }
   }
 

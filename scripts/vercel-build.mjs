@@ -15,12 +15,12 @@ const isWin = process.platform === 'win32';
 
 function withAwsRdsSsl(url) {
   const trimmed = url.trim();
-  if (!trimmed) return trimmed;
-  const isRds =
-    trimmed.includes('rds.amazonaws.com') ||
-    trimmed.includes('.amazonaws.com') ||
-    process.env.USE_AWS_STACK === 'true';
-  if (!isRds || /[?&]sslmode=/i.test(trimmed)) return trimmed;
+  if (!trimmed || /[?&]sslmode=/i.test(trimmed)) return trimmed;
+  const sslSetting = process.env.DATABASE_SSL?.trim().toLowerCase();
+  if (sslSetting === 'disable' || sslSetting === 'false') return trimmed;
+  const needsSsl =
+    sslSetting === 'require' || sslSetting === 'true' || trimmed.includes('.amazonaws.com');
+  if (!needsSsl) return trimmed;
   const sep = trimmed.includes('?') ? '&' : '?';
   return `${trimmed}${sep}sslmode=require`;
 }

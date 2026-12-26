@@ -8,6 +8,13 @@ import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 
 const region = process.env.AWS_REGION ?? 'ap-south-1';
 const bucket = process.env.AWS_S3_BUCKET ?? '';
+/** S3-compatible server (MinIO on-prem). Must be reachable from browsers too — upload URLs are signed for this host. */
+const endpoint = process.env.AWS_S3_ENDPOINT?.trim() || undefined;
+const forcePathStyle = process.env.AWS_S3_FORCE_PATH_STYLE
+  ? process.env.AWS_S3_FORCE_PATH_STYLE === 'true'
+  : Boolean(endpoint);
+/** MinIO rejects SSE-S3 headers unless a KMS is configured. */
+const serverSideEncryption = endpoint ? undefined : ('AES256' as const);
 
 let client: S3Client | null = null;
 
@@ -15,6 +22,8 @@ function getS3(): S3Client {
   if (!client) {
     client = new S3Client({
       region,
+      endpoint,
+      forcePathStyle,
       credentials:
         process.env.AWS_ACCESS_KEY_ID && process.env.AWS_SECRET_ACCESS_KEY
           ? {
@@ -50,7 +59,7 @@ export async function createProctorUploadUrl(params: {
     Bucket: bucket,
     Key: params.key,
     ContentType: params.contentType,
-    ServerSideEncryption: 'AES256',
+    ServerSideEncryption: serverSideEncryption,
   });
 
   const uploadUrl = await getSignedUrl(getS3(), command, {
@@ -72,7 +81,7 @@ export async function putObjectBuffer(params: {
       Key: params.key,
       Body: params.body,
       ContentType: params.contentType,
-      ServerSideEncryption: 'AES256',
+      ServerSideEncryption: serverSideEncryption,
     }),
   );
 }

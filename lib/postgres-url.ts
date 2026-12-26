@@ -136,16 +136,19 @@ function tryRepairDatabaseUrl(raw: string): string | null {
   return `postgresql://${user}:${encodeURIComponent(password)}@${host}:${port}/${database}?sslmode=require`;
 }
 
-/** AWS RDS rejects non-SSL clients (pg_hba "no encryption"). */
+/**
+ * AWS RDS rejects non-SSL clients (pg_hba "no encryption").
+ * On-prem Postgres usually has no SSL: DATABASE_SSL=require forces it, DATABASE_SSL=disable never adds it.
+ */
 export function withAwsRdsSsl(url: string): string {
   const trimmed = url.trim();
   if (!trimmed) return trimmed;
-  const isRds =
-    trimmed.includes('rds.amazonaws.com') ||
-    trimmed.includes('.amazonaws.com') ||
-    process.env.USE_AWS_STACK === 'true';
-  if (!isRds) return trimmed;
   if (/[?&]sslmode=/i.test(trimmed)) return trimmed;
+  const sslSetting = process.env.DATABASE_SSL?.trim().toLowerCase();
+  if (sslSetting === 'disable' || sslSetting === 'false') return trimmed;
+  const needsSsl =
+    sslSetting === 'require' || sslSetting === 'true' || trimmed.includes('.amazonaws.com');
+  if (!needsSsl) return trimmed;
   const sep = trimmed.includes('?') ? '&' : '?';
   return `${trimmed}${sep}sslmode=require`;
 }
