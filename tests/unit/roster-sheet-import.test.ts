@@ -1,3 +1,4 @@
+import { EXAM_SLOT_MAX } from '../../lib/exam-schedule-slots';
 import { describe, expect, it } from 'vitest';
 import {
   buildSlotRosterImport,
@@ -31,7 +32,10 @@ describe('normalizeSlotNumber', () => {
     expect(normalizeSlotNumber('2')).toBe(2);
     expect(normalizeSlotNumber('Slot 3')).toBe(3);
     expect(normalizeSlotNumber('slot-8')).toBe(8);
-    expect(normalizeSlotNumber('9')).toBeNull();
+    expect(normalizeSlotNumber('9')).toBe(9);
+    expect(normalizeSlotNumber(String(EXAM_SLOT_MAX))).toBe(EXAM_SLOT_MAX);
+    expect(normalizeSlotNumber(String(EXAM_SLOT_MAX + 1))).toBeNull();
+    expect(normalizeSlotNumber('0')).toBeNull();
   });
 });
 

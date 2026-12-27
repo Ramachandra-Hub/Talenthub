@@ -56,7 +56,7 @@ const PROBLEMS: CodeLabProblem[] = [
   },
 ];
 
-const STARTERS: Record<string, Record<CodingLanguageId, string>> = {
+const STARTERS: Record<string, Record<'java' | 'python', string> & Partial<Record<CodingLanguageId, string>>> = {
   p1: {
     java: 'class Solution {\n  public int[] twoSum(int[] nums, int target) {\n    // write your code\n    return new int[]{};\n  }\n}\n',
     python: 'def two_sum(nums, target):\n    # write your code\n    return []\n',

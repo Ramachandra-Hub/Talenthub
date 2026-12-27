@@ -43,6 +43,6 @@ export function syllabusTopicSlugForSubject(input: {
 export function codingLanguageForSubjectSlug(slug: string): 'c' | 'python' | 'java' {
   const s = slug.trim().toLowerCase();
   if (s.includes('python')) return 'python';
-  if (s.includes('java')) return 'java';
+  if (/(^|[^a-z0-9])java([^a-z0-9]|$)/.test(s)) return 'java';
   return 'c';
 }

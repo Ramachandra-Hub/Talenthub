@@ -688,7 +688,7 @@ export const EXTRA_DSA_PROBLEMS = [
 ];
 
 const topics = ['arrays', 'strings', 'searching', 'sorting'] as const;
-const bank: Array<[string, string, string, string, 'A' | 'B' | 'C' | 'D']> = [
+const bank: Array<[string, string, string, string, string, 'A' | 'B' | 'C' | 'D']> = [
   ['Time complexity of scanning n items once is usually', 'O(1)', 'O(n)', 'O(n^2)', 'O(n!)', 'B'],
   ['An array index in most languages starts at', '1', '0 or 1 depending on language', 'n', '−1', 'B'],
   ['Extra memory that does not grow with n is', 'O(n)', 'O(1)', 'O(n log n)', 'O(2^n)', 'B'],

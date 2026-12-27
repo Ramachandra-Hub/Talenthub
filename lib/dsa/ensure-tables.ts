@@ -294,6 +294,7 @@ async function addFk(sql: string) {
 
 /** Creates DSA tables if this database was deployed before the portal existed. */
 export async function ensureDsaTables(): Promise<void> {
+  if (process.env.DISABLE_RUNTIME_DDL === 'true') return;
   if (!tablesReady) {
     if (!(await dsaProgramsTableExists())) {
       for (const sql of STATEMENTS) {
@@ -435,6 +436,7 @@ export function isMissingDsaTableError(err: unknown): boolean {
  * Portable across Postgres versions (information_schema check + ADD COLUMN).
  */
 export async function ensureDsaSchemaExtensions(): Promise<void> {
+  if (process.env.DISABLE_RUNTIME_DDL === 'true') return;
   const problemColumns: Array<{ name: string; ddl: string }> = [
     { name: 'student_explanation', ddl: 'TEXT' },
     { name: 'source_bank_key', ddl: 'TEXT' },
