@@ -47,6 +47,14 @@ export async function ensureLiveExamDb(): Promise<{
   error?: string;
   missingBefore?: string[];
 }> {
+  if (process.env.DISABLE_RUNTIME_DDL === 'true') {
+    return {
+      ok: false,
+      created: false,
+      error: 'Runtime schema changes are disabled.',
+    };
+  }
+
   const postgresUrl = resolvePostgresUrl();
   if (!postgresUrl) {
     return { ok: false, created: false, error: 'Database connection not configured' };

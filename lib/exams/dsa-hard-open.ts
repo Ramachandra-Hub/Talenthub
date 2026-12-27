@@ -69,6 +69,7 @@ export function randomDsaHardOpenTitle(): string {
 }
 
 export async function ensureDsaHardOpenTables(): Promise<void> {
+  if (process.env.DISABLE_RUNTIME_DDL === 'true') return;
   if (tablesReady) return;
   await prisma.$executeRawUnsafe(`
     CREATE TABLE IF NOT EXISTS "dsa_hard_open_attempts" (
