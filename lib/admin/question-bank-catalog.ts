@@ -23,7 +23,7 @@ export const QUESTION_BANK_SECTION_LABELS: Record<QuestionBankSectionKey, string
   rmset: 'RMSET & eligibility',
   ai: 'Artificial Intelligence',
   ml: 'Machine Learning',
-  coding: 'Coding (C / Python)',
+  coding: 'Coding (C / Python / Java)',
   other: 'Other topics',
   uncategorized: 'Uncategorized',
 };

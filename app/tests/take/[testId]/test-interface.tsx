@@ -924,7 +924,11 @@ export default function TestInterface({
           faceNotVisible={faceNotVisible}
           autoSubmitTriggered={autoSubmitTriggered}
           onEnterFullscreen={() => void enterFullscreen()}
-          onVideoMount={() => void startCamera()}
+            onVideoMount={() => {
+              void startCamera().catch(() => {
+                /* handled inside hook */
+              });
+            }}
         />
       ) : null}
 

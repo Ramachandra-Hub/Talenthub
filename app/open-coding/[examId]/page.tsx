@@ -136,7 +136,7 @@ export default function OpenCodingBriefPage() {
           <h1 className="mt-2 text-2xl font-semibold text-white">{detail.exam.title}</h1>
           <p className="mt-2 text-sm leading-relaxed text-slate-300">
             {detail.exam.description ||
-              'Hard coding open-link exam. Portal pages (DSA Arena, Contests, Home) stay locked until you finish.'}
+              'Hard coding open-link exam. Portal pages (DSA Arena, Home) stay locked until you finish.'}
           </p>
 
           <div className="mt-4 grid gap-2 text-sm text-slate-400 sm:grid-cols-3">

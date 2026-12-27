@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { ExamScheduleRow } from '@/lib/exam-schedule';
 import {
-  EXAM_SLOT_CAPACITY_DEFAULT,
-  EXAM_SLOT_COUNT,
+  EXAM_SLOT_CAPACITY_MAX,
+  EXAM_SLOT_MAX,
   type ExamScheduleSlotInput,
   combineDateAndTime,
   normalizeRoll,
@@ -41,11 +41,12 @@ function mockSchedule(
 }
 
 function makeValidSlots(): ExamScheduleSlotInput[] {
-  return Array.from({ length: EXAM_SLOT_COUNT }, (_, i) => ({
+  return Array.from({ length: 8 }, (_, i) => ({
     slot_number: i + 1,
     exam_date: '2026-06-15',
     start_time: '09:00',
     end_time: '11:00',
+    capacity: 1500,
     roster: [{ roll_number: `RCE${String(i + 1).padStart(3, '0')}` }],
   }));
 }
@@ -196,7 +197,7 @@ describe('resolveStudentSlotPortalNotice', () => {
 
 describe('validateElevateXPublishSlots', () => {
   it('accepts only slot 1 configured', () => {
-    const slots: ExamScheduleSlotInput[] = Array.from({ length: EXAM_SLOT_COUNT }, (_, i) => ({
+    const slots: ExamScheduleSlotInput[] = Array.from({ length: 8 }, (_, i) => ({
       slot_number: i + 1,
       exam_date: i === 0 ? '2026-06-15' : '',
       start_time: '09:00',
@@ -229,13 +230,13 @@ describe('validateElevateXPublishSlots', () => {
 });
 
 describe('validateScheduleSlots', () => {
-  it('accepts eight complete slots', () => {
+  it('accepts any number of complete slots, including one', () => {
     expect(validateScheduleSlots(makeValidSlots())).toBeNull();
+    expect(validateScheduleSlots(makeValidSlots().slice(0, 1))).toBeNull();
   });
 
-  it('rejects wrong slot count', () => {
-    const slots = makeValidSlots().slice(0, 7);
-    expect(validateScheduleSlots(slots)).toMatch(/all 8 slots/i);
+  it('rejects a sitting with no configured slot', () => {
+    expect(validateScheduleSlots([])).toMatch(/at least one slot/i);
   });
 
   it('rejects end time before start time', () => {
@@ -244,15 +245,26 @@ describe('validateScheduleSlots', () => {
     expect(validateScheduleSlots(slots)).toMatch(/end time must be after/i);
   });
 
-  it(`rejects more than ${EXAM_SLOT_CAPACITY_DEFAULT} students per slot`, () => {
+  it(`rejects more than ${EXAM_SLOT_CAPACITY_MAX} students per slot`, () => {
     const slots = makeValidSlots();
     slots[0] = {
       ...slots[0],
-      roster: Array.from({ length: EXAM_SLOT_CAPACITY_DEFAULT + 1 }, (_, i) => ({
+      capacity: EXAM_SLOT_CAPACITY_MAX,
+      roster: Array.from({ length: EXAM_SLOT_CAPACITY_MAX + 1 }, (_, i) => ({
         roll_number: `OVER${i}`,
       })),
     };
-    expect(validateScheduleSlots(slots)).toMatch(/maximum 150/i);
+    expect(validateScheduleSlots(slots)).toMatch(/maximum 1500/i);
+  });
+
+  it('accepts a variable capacity below the maximum', () => {
+    const slots = makeValidSlots().slice(0, 1);
+    slots[0] = {
+      ...slots[0],
+      capacity: 200,
+      roster: Array.from({ length: 200 }, (_, i) => ({ roll_number: `CAP${i}` })),
+    };
+    expect(validateScheduleSlots(slots)).toBeNull();
   });
 });
 
@@ -268,12 +280,12 @@ describe('validateSequentialSlotGoLive', () => {
     expect(validateSequentialSlotGoLive(related, 1)).toBeNull();
   });
 
-  it('blocks slot 2 while slot 1 is still scheduled', () => {
+  it('allows slot 2 while slot 1 is still scheduled', () => {
     const related = [
       mockSchedule(1, 'scheduled', base, end),
       mockSchedule(2, 'scheduled', base, end),
     ];
-    expect(validateSequentialSlotGoLive(related, 2)).toMatch(/end Slot 1/i);
+    expect(validateSequentialSlotGoLive(related, 2)).toBeNull();
   });
 
   it('allows slot 2 after slot 1 ended', () => {
@@ -284,12 +296,16 @@ describe('validateSequentialSlotGoLive', () => {
     expect(validateSequentialSlotGoLive(related, 2)).toBeNull();
   });
 
-  it('blocks slot 3 when slot 2 is still live', () => {
+  it('allows slot 3 while slot 2 is still live', () => {
     const related = [
       mockSchedule(1, 'ended', base, end),
       mockSchedule(2, 'live', base, end),
       mockSchedule(3, 'scheduled', base, end),
     ];
-    expect(validateSequentialSlotGoLive(related, 3)).toMatch(/End Slot 2/i);
+    expect(validateSequentialSlotGoLive(related, 3)).toBeNull();
+  });
+
+  it('rejects a slot number above the allowed maximum', () => {
+    expect(validateSequentialSlotGoLive([], EXAM_SLOT_MAX + 1)).toMatch(/Invalid slot/i);
   });
 });

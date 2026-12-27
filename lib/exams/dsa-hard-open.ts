@@ -3,7 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { academicYearsMatch } from '@/lib/academic-year-match';
 import { COLLEGE } from '@/lib/college-brand';
 import { gradeDsaSource, parseTestCases } from '@/lib/dsa/grade';
-import { toStudentContestProblemDto } from '@/lib/dsa/contest/serialize';
+import { toStudentCodingProblemDto } from '@/lib/dsa/student-problem';
 import { isCodingLanguageId } from '@/lib/coding/languages';
 import { newOpenLinkToken, openJoinPath, resolveOpenLinkPassword } from '@/lib/exams/open-exam-link';
 import { DEFAULT_EXAM_STUDENT_PASSWORD } from '@/lib/roster-credentials-export';
@@ -462,7 +462,7 @@ export async function getDsaHardOpenLabPayload(examId: string, userId: string) {
     .map((id, idx) => {
       const p = byId.get(id);
       if (!p) return null;
-      const dto = toStudentContestProblemDto(p, {
+      const dto = toStudentCodingProblemDto(p, {
         position: idx + 1,
         points: DSA_HARD_OPEN_POINTS,
       });
@@ -588,7 +588,7 @@ export async function submitDsaHardOpenCode(input: {
   const prior = prev[input.problemId];
   const priorPoints = Number(prior?.points ?? 0);
   const priorPercent = Number(prior?.scorePercent ?? 0);
-  // Keep the best score across submits (same as DSA Arena contests).
+  // Keep the best score across submits.
   if (
     !prior ||
     points > priorPoints ||

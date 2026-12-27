@@ -110,12 +110,6 @@ export function PortalQuickLinks() {
         </span>
         <ArrowRight className="h-3.5 w-3.5" />
       </Link>
-      <Link href="/contests" className="ex-btn-ghost w-full justify-between">
-        <span className="inline-flex items-center gap-2">
-          <Trophy className="h-3.5 w-3.5" /> Open Contests
-        </span>
-        <ArrowRight className="h-3.5 w-3.5" />
-      </Link>
       <Link href="/exams" className="ex-btn-ghost w-full justify-between">
         <span className="inline-flex items-center gap-2">
           <ClipboardList className="h-3.5 w-3.5" /> Open Exam Center

@@ -41,6 +41,7 @@ const BASE_GROUPS = {
   ],
   technical: [
     { slug: 'technical-c-language', name: 'C Language' },
+    { slug: 'technical-java', name: 'Java Programming' },
     { slug: 'technical-programming', name: 'Programming' },
     { slug: 'technical-dbms', name: 'DBMS' },
     { slug: 'technical-os', name: 'Operating Systems' },

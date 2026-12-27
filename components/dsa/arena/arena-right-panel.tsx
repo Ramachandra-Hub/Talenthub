@@ -1,16 +1,16 @@
 'use client';
 
 import Link from 'next/link';
-import { Flame, Coins, Trophy, ArrowRight, Zap } from 'lucide-react';
+import { Flame, Coins, Trophy, ArrowRight, Zap, Shield } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { ArenaAchievement, ArenaDashboardModel } from '@/components/dsa/arena/arena-types';
 
 function XpBar({ xp, xpToNext }: { xp: number; xpToNext: number }) {
   const pct = Math.min(100, Math.round((xp / xpToNext) * 100));
   return (
-    <div className="mt-2 h-2 overflow-hidden rounded-full bg-white/10">
+    <div className="mt-2.5 h-1.5 overflow-hidden rounded-sm bg-black/40">
       <div
-        className="h-full rounded-full bg-gradient-to-r from-cyan-400 to-blue-500 transition-all duration-500"
+        className="h-full rounded-sm bg-gradient-to-r from-cyan-400 via-sky-400 to-blue-500 transition-all duration-500 shadow-[0_0_10px_rgba(34,211,238,0.45)]"
         style={{ width: `${pct}%` }}
       />
     </div>
@@ -20,27 +20,40 @@ function XpBar({ xp, xpToNext }: { xp: number; xpToNext: number }) {
 function AchievementRow({ item }: { item: ArenaAchievement }) {
   const tone =
     item.tone === 'green'
-      ? 'from-emerald-500/30 to-emerald-900/20 border-emerald-400/30'
+      ? 'border-emerald-400/25 bg-emerald-500/10'
       : item.tone === 'blue'
-        ? 'from-cyan-500/30 to-blue-900/20 border-cyan-400/30'
+        ? 'border-cyan-400/25 bg-cyan-500/10'
         : item.tone === 'orange'
-          ? 'from-orange-500/30 to-amber-900/20 border-orange-400/30'
-          : 'from-violet-500/30 to-purple-900/20 border-violet-400/30';
+          ? 'border-orange-400/25 bg-orange-500/10'
+          : 'border-violet-400/25 bg-violet-500/10';
+  const gem =
+    item.tone === 'green'
+      ? 'from-emerald-300 to-emerald-700'
+      : item.tone === 'blue'
+        ? 'from-cyan-300 to-blue-700'
+        : item.tone === 'orange'
+          ? 'from-amber-300 to-orange-700'
+          : 'from-violet-300 to-purple-800';
 
   return (
     <div
       className={cn(
-        'flex items-start gap-3 rounded-xl border bg-gradient-to-r p-2.5',
+        'flex items-start gap-2.5 rounded-md border px-2.5 py-2',
         tone,
-        !item.unlocked && 'opacity-40 grayscale',
+        !item.unlocked && 'opacity-35 grayscale',
       )}
     >
-      <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-black/30 text-xs font-bold text-white">
-        {item.unlocked ? '✓' : '·'}
+      <span
+        className={cn(
+          'mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-sm bg-gradient-to-br text-[10px] font-bold text-white shadow-inner',
+          gem,
+        )}
+      >
+        <Shield className="h-3.5 w-3.5" />
       </span>
       <div>
-        <p className="text-xs font-semibold text-white">{item.title}</p>
-        <p className="text-[10px] leading-snug text-slate-400">{item.description}</p>
+        <p className="text-[12px] font-semibold text-white leading-tight">{item.title}</p>
+        <p className="mt-0.5 text-[10px] leading-snug text-slate-400">{item.description}</p>
       </div>
     </div>
   );
@@ -51,85 +64,99 @@ export function ArenaRightPanel({ model }: { model: ArenaDashboardModel }) {
   const questPct = Math.round((model.dailyQuest.progress / model.dailyQuest.total) * 100);
 
   return (
-    <aside className="space-y-4">
-      <div className="rounded-2xl border border-cyan-500/20 bg-[#0a1424]/80 p-4 backdrop-blur-md">
+    <aside className="space-y-3.5">
+      <div className="arena-panel rounded-lg p-3.5">
         <div className="flex items-center gap-3">
-          <span className="flex h-12 w-12 items-center justify-center rounded-full bg-gradient-to-br from-cyan-400 to-indigo-700 text-sm font-bold text-white shadow-[0_0_16px_rgba(34,211,238,0.35)]">
+          <span className="flex h-11 w-11 items-center justify-center rounded-md bg-gradient-to-br from-cyan-400 to-indigo-700 text-sm font-bold text-white shadow-[0_0_16px_rgba(34,211,238,0.35)]">
             {first.slice(0, 1).toUpperCase()}
           </span>
           <div>
-            <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-cyan-300/80">Level {model.level}</p>
-            <p className="text-sm font-semibold text-white">{model.studentName}</p>
+            <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-cyan-300/90">
+              Level {model.level}
+            </p>
+            <p className="text-[14px] font-semibold text-white leading-tight">{model.studentName}</p>
           </div>
         </div>
-        <p className="mt-3 text-[10px] uppercase tracking-wider text-slate-400">
-          {model.xp} / {model.xpToNext} XP
-        </p>
+        <div className="mt-3 flex items-end justify-between gap-2">
+          <p className="text-[10px] uppercase tracking-wider text-slate-400">Progress</p>
+          <p className="text-[11px] font-semibold tabular-nums text-slate-200">
+            {model.xp} <span className="text-slate-500">/</span> {model.xpToNext} XP
+          </p>
+        </div>
         <XpBar xp={model.xp} xpToNext={model.xpToNext} />
       </div>
 
       <div className="grid grid-cols-3 gap-2">
         {[
-          { icon: Flame, label: 'Day Streak', value: model.streak, color: 'text-orange-300' },
-          { icon: Coins, label: 'Coins', value: model.coins, color: 'text-amber-300' },
-          { icon: Trophy, label: 'Badges', value: model.badges, color: 'text-cyan-300' },
+          { icon: Flame, label: 'Day Streak', value: model.streak, ring: 'border-orange-400/30 bg-orange-500/10 text-orange-300' },
+          { icon: Coins, label: 'Coins', value: model.coins, ring: 'border-amber-400/30 bg-amber-500/10 text-amber-300' },
+          { icon: Trophy, label: 'Badges', value: model.badges, ring: 'border-cyan-400/30 bg-cyan-500/10 text-cyan-300' },
         ].map((stat) => (
           <div
             key={stat.label}
-            className="rounded-xl border border-white/10 bg-white/[0.03] px-2 py-3 text-center"
+            className={cn('rounded-md border px-1.5 py-2.5 text-center', stat.ring)}
           >
-            <stat.icon className={cn('mx-auto h-4 w-4', stat.color)} />
-            <p className="mt-1.5 text-sm font-bold text-white">{stat.value}</p>
-            <p className="text-[9px] text-slate-500">{stat.label}</p>
+            <stat.icon className="mx-auto h-3.5 w-3.5" />
+            <p className="mt-1.5 text-[13px] font-bold tabular-nums text-white">{stat.value}</p>
+            <p className="text-[9px] text-slate-400 leading-tight">{stat.label}</p>
           </div>
         ))}
       </div>
 
-      <div className="rounded-2xl border border-white/10 bg-[#0a1424]/70 p-4">
-        <p className="font-[family-name:var(--font-hub-display),Georgia,serif] text-sm italic leading-relaxed text-slate-200 whitespace-pre-line">
+      <div className="arena-panel rounded-lg px-3.5 py-3">
+        <p className="font-[family-name:var(--font-hub-display),Georgia,serif] text-[13px] italic leading-relaxed text-slate-200/95 whitespace-pre-line">
           {model.quote}
         </p>
       </div>
 
-      <div className="rounded-2xl border border-amber-500/20 bg-gradient-to-br from-amber-500/10 to-[#0a1424] p-4">
+      <div className="rounded-lg border border-amber-500/25 bg-gradient-to-br from-amber-500/[0.12] via-[#0a1424]/90 to-[#0a1424] p-3.5 shadow-[0_0_24px_rgba(245,158,11,0.08)]">
         <div className="flex items-center justify-between gap-2">
-          <p className="text-xs font-bold uppercase tracking-[0.16em] text-amber-200/90">Today&apos;s Quest</p>
+          <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-amber-200/90">
+            Today&apos;s Quest
+          </p>
           <Zap className="h-3.5 w-3.5 text-amber-300" />
         </div>
-        <p className="mt-2 text-sm font-semibold text-white">{model.dailyQuest.title}</p>
-        <p className="mt-1 text-[11px] text-slate-400">
-          {model.dailyQuest.progress} / {model.dailyQuest.total}
-        </p>
-        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/10">
-          <div className="h-full rounded-full bg-amber-400 transition-all" style={{ width: `${questPct}%` }} />
+        <p className="mt-2 text-[13px] font-semibold text-white">{model.dailyQuest.title}</p>
+        <div className="mt-2 flex items-center justify-between text-[11px] text-slate-400">
+          <span>
+            {model.dailyQuest.progress} / {model.dailyQuest.total}
+          </span>
+          <span className="font-semibold text-amber-200/85">
+            +{model.dailyQuest.xpReward} XP · +{model.dailyQuest.coinsReward} Coins
+          </span>
         </div>
-        <p className="mt-2 text-[11px] font-medium text-amber-200/80">
-          +{model.dailyQuest.xpReward} XP · +{model.dailyQuest.coinsReward} Coins
-        </p>
+        <div className="mt-2 h-1.5 overflow-hidden rounded-sm bg-black/35">
+          <div
+            className="h-full rounded-sm bg-amber-400 transition-all duration-500"
+            style={{ width: `${questPct}%` }}
+          />
+        </div>
       </div>
 
-      <div className="rounded-2xl border border-white/10 bg-[#0a1424]/70 p-4">
-        <p className="text-xs font-bold uppercase tracking-[0.16em] text-slate-400">Weekly Progress</p>
-        <p className="mt-2 text-sm font-semibold text-white">{model.currentWeekTitle}</p>
+      <div className="arena-panel rounded-lg p-3.5">
+        <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">Weekly Progress</p>
+        <p className="mt-2 text-[13px] font-semibold text-white">{model.currentWeekTitle}</p>
         <div className="mt-3 flex items-center gap-3">
           <div
-            className="relative flex h-14 w-14 items-center justify-center rounded-full"
+            className="relative flex h-[52px] w-[52px] items-center justify-center rounded-full"
             style={{
               background: `conic-gradient(#22d3ee ${model.weekProgressPercent}%, rgba(255,255,255,0.08) 0)`,
             }}
           >
-            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#0a1424] text-[11px] font-bold text-white">
+            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#07111d] text-[11px] font-bold text-white">
               {model.weekProgressPercent}%
             </div>
           </div>
-          <p className="text-xs text-slate-400">
+          <p className="text-[12px] text-slate-400 leading-snug">
             {model.daysCompleted}/{model.daysTotal} days cleared
           </p>
         </div>
       </div>
 
-      <div className="rounded-2xl border border-white/10 bg-[#0a1424]/70 p-4 space-y-2">
-        <p className="text-xs font-bold uppercase tracking-[0.16em] text-slate-400">Recent Achievements</p>
+      <div className="arena-panel rounded-lg p-3.5 space-y-2">
+        <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">
+          Recent Achievements
+        </p>
         {model.achievements.map((a) => (
           <AchievementRow key={a.id} item={a} />
         ))}
@@ -137,16 +164,19 @@ export function ArenaRightPanel({ model }: { model: ArenaDashboardModel }) {
 
       <Link
         href="/dsa/history"
-        className="group flex items-center justify-between rounded-2xl border border-cyan-500/20 bg-gradient-to-r from-cyan-500/10 to-indigo-900/20 p-4 transition-colors hover:border-cyan-400/40"
+        className="group flex items-center justify-between rounded-lg border border-cyan-500/20 bg-gradient-to-r from-cyan-500/[0.08] to-indigo-900/25 p-3.5 transition-all duration-200 hover:border-cyan-400/35 hover:shadow-[0_0_24px_rgba(34,211,238,0.1)]"
       >
         <div>
-          <p className="text-sm font-semibold text-white">Compete with Friends</p>
-          <p className="mt-1 text-[11px] text-slate-400">Climb the leaderboard and show your skills!</p>
+          <p className="text-[13px] font-semibold text-white">Compete with Friends</p>
+          <p className="mt-1 text-[11px] text-slate-400 leading-snug">
+            Climb the leaderboard and show your skills!
+          </p>
           <span className="mt-2 inline-flex items-center gap-1 text-[11px] font-semibold text-cyan-300">
-            View Leaderboard <ArrowRight className="h-3 w-3 transition-transform group-hover:translate-x-0.5" />
+            View Leaderboard
+            <ArrowRight className="h-3 w-3 transition-transform duration-200 group-hover:translate-x-0.5" />
           </span>
         </div>
-        <Trophy className="h-8 w-8 text-amber-300/80" />
+        <Trophy className="h-8 w-8 text-amber-300/75" />
       </Link>
     </aside>
   );

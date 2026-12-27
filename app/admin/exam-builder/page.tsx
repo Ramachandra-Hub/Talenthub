@@ -186,7 +186,7 @@ export default function AdminExamBuilderPage() {
       return;
     }
     if (isElevateX && !usesSlotScheduling) {
-      setError('Enable 8-slot scheduling and upload the student roster for ElevateX.');
+      setError('Enable slot scheduling and upload the student roster for ElevateX.');
       return;
     }
     if (usesSlotScheduling && !slotsValid) {
@@ -194,7 +194,7 @@ export default function AdminExamBuilderPage() {
         isElevateX
           ? (slotValidationError ??
               'Complete Slot 1 with date, time, and at least one student.')
-          : 'Complete all 8 slots with date, time, and at least one student per slot.',
+          : 'Configure at least one slot with date, time, and at least one student.',
       );
       return;
     }

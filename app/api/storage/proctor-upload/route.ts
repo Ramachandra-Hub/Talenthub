@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { createProctorUploadUrl, isS3Configured, proctorScreenshotKey } from '@/lib/aws/s3';
 import { requireAuth } from '@/lib/server-auth';
-import { rateLimitInMemory, clientIp } from '@/lib/rate-limit';
+import { rateLimitInMemory } from '@/lib/rate-limit';
 import { prisma } from '@/lib/prisma';
 
 export const dynamic = 'force-dynamic';
@@ -25,13 +25,13 @@ export async function POST(request: Request) {
     );
   }
 
-  const rl = rateLimitInMemory(`proctor-upload:${clientIp(request)}`, 60, 60_000);
+  const auth = await requireAuth(['student', 'admin'], request);
+  if ('response' in auth) return auth.response;
+
+  const rl = rateLimitInMemory(`proctor-upload:${auth.ctx.user.id}`, 120, 60_000);
   if (!rl.ok) {
     return NextResponse.json({ error: 'Rate limit exceeded' }, { status: 429 });
   }
-
-  const auth = await requireAuth(['student', 'admin'], request);
-  if ('response' in auth) return auth.response;
 
   let body: unknown;
   try {

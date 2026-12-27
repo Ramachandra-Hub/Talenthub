@@ -326,7 +326,7 @@ export async function ensureDsaTables(): Promise<void> {
   // Always verify journey table — older warm instances may have cached tablesReady
   // before this table existed in code/migrations.
   await ensureDsaJourneyMissionsTable();
-  // Contest-era columns on dsa_problems / dsa_code_submissions (Prisma SELECTs them).
+  // Coding-bank columns on dsa_problems / dsa_code_submissions (Prisma SELECTs them).
   await ensureDsaSchemaExtensions();
   await syncRosterFromEnv();
 }
@@ -431,7 +431,7 @@ export function isMissingDsaTableError(err: unknown): boolean {
 }
 
 /**
- * Additive columns required by the current Prisma schema for Arena contests.
+ * Additive columns required by the current Prisma schema for the coding bank.
  * Portable across Postgres versions (information_schema check + ADD COLUMN).
  */
 export async function ensureDsaSchemaExtensions(): Promise<void> {
@@ -448,8 +448,6 @@ export async function ensureDsaSchemaExtensions(): Promise<void> {
   ];
 
   const submissionColumns: Array<{ name: string; ddl: string }> = [
-    { name: 'contest_id', ddl: 'UUID' },
-    { name: 'contest_attempt_id', ddl: 'UUID' },
     { name: 'compile_ok', ddl: 'BOOLEAN' },
     { name: 'failure_type', ddl: 'TEXT' },
     { name: 'public_passed', ddl: 'INTEGER' },
@@ -507,8 +505,6 @@ export async function ensureDsaSchemaExtensions(): Promise<void> {
   for (const sql of [
     `CREATE UNIQUE INDEX IF NOT EXISTS "dsa_problems_source_bank_key_key" ON "dsa_problems"("source_bank_key")`,
     `CREATE INDEX IF NOT EXISTS "dsa_problems_contest_bank_is_active_idx" ON "dsa_problems"("contest_bank", "is_active")`,
-    `CREATE INDEX IF NOT EXISTS "dsa_code_submissions_contest_attempt_id_problem_id_created_at_idx" ON "dsa_code_submissions"("contest_attempt_id", "problem_id", "created_at")`,
-    `CREATE INDEX IF NOT EXISTS "dsa_code_submissions_contest_id_created_at_idx" ON "dsa_code_submissions"("contest_id", "created_at")`,
   ]) {
     try {
       await prisma.$executeRawUnsafe(sql);
@@ -525,5 +521,34 @@ export async function ensureDsaSchemaExtensions(): Promise<void> {
     throw new Error(
       'Failed to add dsa_problems.student_explanation — check DB ALTER TABLE permissions.',
     );
+  }
+
+  await dropDsaContestStorage();
+}
+
+/** Remove DSA contest tables and contest-only submission columns. */
+export async function dropDsaContestStorage(): Promise<void> {
+  const statements = [
+    `ALTER TABLE IF EXISTS "dsa_code_submissions" DROP CONSTRAINT IF EXISTS "dsa_code_submissions_contest_id_fkey"`,
+    `ALTER TABLE IF EXISTS "dsa_code_submissions" DROP CONSTRAINT IF EXISTS "dsa_code_submissions_contest_attempt_id_fkey"`,
+    `DROP INDEX IF EXISTS "dsa_code_submissions_contest_attempt_id_problem_id_created_at_idx"`,
+    `DROP INDEX IF EXISTS "dsa_code_submissions_contest_id_created_at_idx"`,
+    `DELETE FROM "dsa_code_submissions" WHERE "contest_id" IS NOT NULL OR "contest_attempt_id" IS NOT NULL`,
+    `ALTER TABLE IF EXISTS "dsa_code_submissions" DROP COLUMN IF EXISTS "contest_id"`,
+    `ALTER TABLE IF EXISTS "dsa_code_submissions" DROP COLUMN IF EXISTS "contest_attempt_id"`,
+    `DROP TABLE IF EXISTS "dsa_coding_contest_attempts" CASCADE`,
+    `DROP TABLE IF EXISTS "dsa_coding_contest_problems" CASCADE`,
+    `DROP TABLE IF EXISTS "dsa_coding_contests" CASCADE`,
+  ];
+
+  for (const sql of statements) {
+    try {
+      await prisma.$executeRawUnsafe(sql);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!/does not exist|undefined column/i.test(msg)) {
+        console.warn('[dsa] contest storage drop warning:', msg.slice(0, 200));
+      }
+    }
   }
 }

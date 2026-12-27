@@ -11,21 +11,18 @@ import {
   enrichSlotsWithPasswords,
 } from '@/lib/roster-credentials-export';
 import {
+  EXAM_CONCURRENT_STUDENTS_TARGET,
   EXAM_SLOT_CAPACITY_DEFAULT,
-  EXAM_SLOT_COUNT,
+  EXAM_SLOT_CAPACITY_MAX,
+  EXAM_SLOT_MAX,
+  blankExamSlot,
+  clampSlotCapacity,
   type ExamScheduleSlotInput,
   parseRosterCsv,
 } from '@/lib/exam-schedule-slots';
 
 function emptySlots(): ExamScheduleSlotInput[] {
-  return Array.from({ length: EXAM_SLOT_COUNT }, (_, i) => ({
-    slot_number: i + 1,
-    exam_date: '',
-    start_time: '09:00',
-    end_time: '11:00',
-    capacity: EXAM_SLOT_CAPACITY_DEFAULT,
-    roster: [],
-  }));
+  return [blankExamSlot(1)];
 }
 
 type Props = {
@@ -128,13 +125,14 @@ export function ExamSlotSchedulePanel({
         setImportNote('No roll numbers found. Use roll,name,email,department,year or roll,email,password,department,year.');
         return;
       }
-      if (roster.length > EXAM_SLOT_CAPACITY_DEFAULT) {
+      const cap = clampSlotCapacity(slots.find((s) => s.slot_number === slotNumber)?.capacity);
+      if (roster.length > cap) {
         setImportNote(
-          `Imported ${roster.length} rows — maximum ${EXAM_SLOT_CAPACITY_DEFAULT} per slot. Only the first ${EXAM_SLOT_CAPACITY_DEFAULT} were kept.`,
+          `Imported ${roster.length} rows — this slot's capacity is ${cap}. Only the first ${cap} were kept. Raise capacity (up to ${EXAM_SLOT_CAPACITY_MAX}) or add another slot.`,
         );
         updateSlot(slotNumber, {
           roster: enrichSlotsWithPasswords(
-            [{ slot_number: slotNumber, exam_date: '', start_time: '09:00', end_time: '11:00', roster: roster.slice(0, EXAM_SLOT_CAPACITY_DEFAULT) }],
+            [{ slot_number: slotNumber, exam_date: '', start_time: '09:00', end_time: '11:00', roster: roster.slice(0, cap) }],
             defaultPassword,
           )[0]!.roster,
         });
@@ -157,13 +155,14 @@ export function ExamSlotSchedulePanel({
         <div>
           <p className="text-sm font-semibold text-[#0c2340]">Date & slot scheduling (optional)</p>
           <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-            Enable to run the exam across {EXAM_SLOT_COUNT} separate dates/slots with up to{' '}
-            {EXAM_SLOT_CAPACITY_DEFAULT} students per slot. Students outside a slot see the test as
+            Enable slots when you want separate sittings. Each slot has its own capacity, from 1 to{' '}
+            {EXAM_SLOT_CAPACITY_MAX} students. Several slots can be live together, up to{' '}
+            {EXAM_CONCURRENT_STUDENTS_TARGET} students at once. Students outside a slot see the test as
             locked.
           </p>
         </div>
         <Button type="button" variant="outline" size="sm" onClick={() => onEnabledChange(true)}>
-          Enable 8-slot scheduling
+          Enable slot scheduling
         </Button>
       </div>
     );
@@ -173,10 +172,12 @@ export function ExamSlotSchedulePanel({
     <div className="rounded-xl border border-[#1e3a5f]/20 bg-gradient-to-b from-slate-50 to-white p-4 sm:p-5 space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="text-sm font-semibold text-[#0c2340]">8 slots · {EXAM_SLOT_CAPACITY_DEFAULT} students each</p>
+          <p className="text-sm font-semibold text-[#0c2340]">
+            {slots.length} slot{slots.length === 1 ? '' : 's'} · capacity up to {EXAM_SLOT_CAPACITY_MAX} each
+          </p>
           <p className="text-xs text-slate-600 mt-1">
-            Set exam date and timings per slot in <strong>IST (Indian Standard Time)</strong>. Import an Excel/CSV roster,
-            map columns, then assign students to slots (max {EXAM_SLOT_CAPACITY_DEFAULT} per slot).
+            Add only the slots you need. Set each slot&apos;s capacity (1–{EXAM_SLOT_CAPACITY_MAX}) and timings in{' '}
+            <strong>IST</strong>. Open several slots together for up to {EXAM_CONCURRENT_STUDENTS_TARGET} students at once.
           </p>
           {slotPublishHint ? (
             <p className="text-xs text-emerald-800 mt-2 rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-1.5">
@@ -260,7 +261,7 @@ export function ExamSlotSchedulePanel({
         </div>
       </div>
 
-      <div className="flex flex-wrap gap-1.5">
+      <div className="flex flex-wrap items-center gap-1.5">
         {slots.map((s) => {
           const filled = s.exam_date && s.roster.length > 0;
           return (
@@ -281,6 +282,41 @@ export function ExamSlotSchedulePanel({
             </button>
           );
         })}
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="h-8 text-xs"
+          disabled={slots.length >= EXAM_SLOT_MAX}
+          onClick={() => {
+            const nextNumber = Math.max(0, ...slots.map((s) => s.slot_number)) + 1;
+            if (nextNumber > EXAM_SLOT_MAX) return;
+            onSlotsChange([...slots, blankExamSlot(nextNumber)]);
+            setActiveSlot(nextNumber);
+          }}
+        >
+          Add slot
+        </Button>
+        {slots.length > 1 && current && !lockedSet.has(current.slot_number) ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-8 text-xs text-red-700"
+            onClick={() => {
+              const last = slots[slots.length - 1];
+              if (!last || lockedSet.has(last.slot_number)) return;
+              if (last.roster.length > 0 && !window.confirm(`Remove Slot ${last.slot_number} and its ${last.roster.length} student(s)?`)) {
+                return;
+              }
+              const next = slots.filter((s) => s.slot_number !== last.slot_number);
+              onSlotsChange(next);
+              setActiveSlot(next[next.length - 1]?.slot_number ?? 1);
+            }}
+          >
+            Remove last slot
+          </Button>
+        ) : null}
       </div>
 
       {current && lockedSet.has(current.slot_number) ? (
@@ -322,20 +358,17 @@ export function ExamSlotSchedulePanel({
             />
           </label>
           <label className="block text-xs font-medium text-slate-600">
-            Capacity (max {EXAM_SLOT_CAPACITY_DEFAULT})
+            Capacity (1–{EXAM_SLOT_CAPACITY_MAX})
             <Input
               type="number"
               min={1}
-              max={EXAM_SLOT_CAPACITY_DEFAULT}
+              max={EXAM_SLOT_CAPACITY_MAX}
               className="mt-1 h-9"
               disabled={lockedSet.has(current.slot_number)}
               value={current.capacity ?? EXAM_SLOT_CAPACITY_DEFAULT}
               onChange={(e) =>
                 updateSlot(current.slot_number, {
-                  capacity: Math.min(
-                    EXAM_SLOT_CAPACITY_DEFAULT,
-                    Math.max(1, Number(e.target.value) || EXAM_SLOT_CAPACITY_DEFAULT),
-                  ),
+                  capacity: clampSlotCapacity(e.target.value),
                 })
               }
             />
@@ -346,7 +379,7 @@ export function ExamSlotSchedulePanel({
       <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-xs font-semibold text-slate-700">
-            Slot {activeSlot} roster — {current?.roster.length ?? 0} / {current?.capacity ?? EXAM_SLOT_CAPACITY_DEFAULT}{' '}
+            Slot {activeSlot} roster — {current?.roster.length ?? 0} / {clampSlotCapacity(current?.capacity)}{' '}
             students
           </p>
           {current && current.roster.length > 0 && !lockedSet.has(activeSlot) ? (

@@ -67,7 +67,7 @@ export async function POST(request: NextRequest) {
 
   if (isElevateX && !usesSlotScheduling) {
     return NextResponse.json(
-      { error: 'ElevateX requires 8-slot scheduling with student roster.' },
+      { error: 'ElevateX requires slot scheduling with a student roster.' },
       { status: 400 },
     );
   }

@@ -25,6 +25,10 @@ export const STUDENT_ONLY_PREFIXES = [
   '/practice',
   '/coding',
   '/dsa',
+  '/learning',
+  '/leaderboard',
+  '/achievements',
+  '/profile',
   '/checkout',
   '/pricing',
 ] as const;

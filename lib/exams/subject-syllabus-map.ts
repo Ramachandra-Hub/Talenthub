@@ -8,7 +8,7 @@ const SUBJECT_SLUG_TO_TOPIC: Record<string, string> = {
   'c-programming': 'technical-c-language',
   c: 'technical-c-language',
   'c-language': 'technical-c-language',
-  java: 'technical-programming',
+  java: 'technical-java',
   python: 'technical-programming',
   javascript: 'technical-programming',
   typescript: 'technical-programming',
@@ -29,6 +29,7 @@ export function syllabusTopicSlugForSubject(input: {
   const slug = input.slug.trim().toLowerCase() || slugifySubjectName(input.subjectName);
   if (SUBJECT_SLUG_TO_TOPIC[slug]) return SUBJECT_SLUG_TO_TOPIC[slug];
   if (slug.includes('c-program') || slug === 'c') return 'technical-c-language';
+  if (slug.includes('java')) return 'technical-java';
   if (slug.includes('aptitude')) return 'aptitude-percentages';
   if (slug.includes('verbal')) return 'verbal-ability';
   if (slug.includes('logical')) return 'logical-reasoning';
@@ -39,8 +40,9 @@ export function syllabusTopicSlugForSubject(input: {
   return slug;
 }
 
-export function codingLanguageForSubjectSlug(slug: string): 'c' | 'python' {
+export function codingLanguageForSubjectSlug(slug: string): 'c' | 'python' | 'java' {
   const s = slug.trim().toLowerCase();
   if (s.includes('python')) return 'python';
+  if (s.includes('java')) return 'java';
   return 'c';
 }

@@ -1,6 +1,6 @@
 /**
  * PM2 ecosystem — single on-prem Ubuntu server behind Nginx.
- * Usage (from the project root): WEB_INSTANCES=16 pm2 start deploy/onprem/ecosystem.config.cjs --env production
+ * Usage (from the project root): WEB_INSTANCES=32 pm2 start deploy/onprem/ecosystem.config.cjs --env production
  * WEB_INSTANCES: number of Next.js workers (~1–2 GB RAM each under load). Default 2.
  * Keep WEB_INSTANCES x connection_limit (DATABASE_URL) below Postgres max_connections.
  */

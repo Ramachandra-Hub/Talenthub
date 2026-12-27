@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { requireAuth } from '@/lib/server-auth';
 import { getPrismaDb } from '@/lib/server-auth-prisma';
 import { useAwsStack } from '@/lib/aws/stack';
-import { rateLimitInMemory, clientIp } from '@/lib/rate-limit';
+import { rateLimitInMemory } from '@/lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 30;
@@ -18,13 +18,13 @@ const bodySchema = z.object({
 type RouteCtx = { params: Promise<{ attemptId: string }> };
 
 export async function POST(request: Request, context: RouteCtx) {
-  const rl = rateLimitInMemory(`autosave:${clientIp(request)}`, 30, 60_000);
+  const auth = await requireAuth(['student', 'admin'], request);
+  if ('response' in auth) return auth.response;
+
+  const rl = rateLimitInMemory(`autosave:${auth.ctx.user.id}`, 40, 60_000);
   if (!rl.ok) {
     return NextResponse.json({ error: 'Too many autosave requests' }, { status: 429 });
   }
-
-  const auth = await requireAuth(['student', 'admin'], request);
-  if ('response' in auth) return auth.response;
 
   const { attemptId } = await context.params;
   let body: unknown;

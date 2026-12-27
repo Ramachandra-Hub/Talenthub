@@ -81,7 +81,15 @@ export function getDatabaseUrlMismatchWarnings(): string[] {
 
 /** Steps when Vercel/serverless cannot open TCP 5432 to RDS. */
 export function getRdsUnreachableRemediation(host?: string): string[] {
-  const endpoint = host ?? 'your-db.xxxxx.ap-south-1.rds.amazonaws.com';
+  const endpoint = host ?? 'your-on-prem-postgres-host';
+  if (!endpoint.includes('amazonaws.com')) {
+    return [
+      `PostgreSQL is not reachable at ${endpoint}.`,
+      'Confirm the on-prem database server is running and port 5432 is open to this machine.',
+      'Set DATABASE_URL and DIRECT_URL in .env to postgresql://USER:PASSWORD@HOST:5432/talenthub.',
+      'Use DATABASE_SSL=disable unless that PostgreSQL server requires SSL.',
+    ];
+  }
   const onVercel = process.env.VERCEL === '1' || Boolean(process.env.VERCEL_ENV);
 
   const steps = [

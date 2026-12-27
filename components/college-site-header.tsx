@@ -49,6 +49,21 @@ export default function CollegeSiteHeader() {
     return null;
   }
 
+  // Immersive ELEVATE-X Arena — full-bleed dark fantasy shell
+  if (
+    pathname === '/dsa' ||
+    pathname?.startsWith('/dsa/') ||
+    pathname?.startsWith('/dev/') ||
+    pathname === '/home' ||
+    pathname?.startsWith('/exams') ||
+    pathname?.startsWith('/learning') ||
+    pathname?.startsWith('/leaderboard') ||
+    pathname?.startsWith('/achievements') ||
+    pathname?.startsWith('/profile')
+  ) {
+    return null;
+  }
+
   const isPortalRoute =
     pathname?.startsWith('/auth');
 

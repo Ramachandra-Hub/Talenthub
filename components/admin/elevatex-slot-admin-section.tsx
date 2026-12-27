@@ -181,7 +181,7 @@ export function ElevateXSlotAdminSection() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h3 className="font-semibold text-[#0c2340] flex items-center gap-2">
-            ElevateX · 8-slot scheduling
+            ElevateX · slot scheduling
             {published ? <Badge tone="success">Published</Badge> : <Badge tone="warning">Draft</Badge>}
           </h3>
           <p className="text-sm text-slate-600 mt-1 max-w-2xl">

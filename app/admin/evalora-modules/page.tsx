@@ -131,7 +131,7 @@ export default function AdminEvaloraModulesPage() {
         </h3>
         {isElevateXModule ? (
           <p className="text-sm text-slate-600">
-            ElevateX uses 8-slot scheduling above. Use this section for psychometric, programming, and other modules.
+            ElevateX uses slot scheduling above. Use this section for psychometric, programming, and other modules.
           </p>
         ) : null}
         <div className="grid md:grid-cols-2 gap-4">

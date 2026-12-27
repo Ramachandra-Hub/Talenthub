@@ -12,8 +12,45 @@ import { prisma } from '@/lib/prisma';
 import type { Prisma } from '@prisma/client';
 import { combineDateAndTimeIst, formatCollegeDateTime } from '@/lib/college-timezone';
 
-export const EXAM_SLOT_COUNT = 8;
-export const EXAM_SLOT_CAPACITY_DEFAULT = 150;
+/** Highest slot number accepted from rosters and schedules. Slots are optional — an exam may use one slot or many. */
+export const EXAM_SLOT_MAX = 32;
+/** @deprecated Use EXAM_SLOT_MAX. Kept so older imports keep compiling. */
+export const EXAM_SLOT_COUNT = EXAM_SLOT_MAX;
+/** Default seats shown on a new slot. Admin can set any value from 1 to EXAM_SLOT_CAPACITY_MAX. */
+export const EXAM_SLOT_CAPACITY_DEFAULT = 1500;
+export const EXAM_SLOT_CAPACITY_MAX = 1500;
+/** Students the on-prem server is sized to host in one sitting (several slots live together). */
+export const EXAM_CONCURRENT_STUDENTS_TARGET = 5000;
+
+export function clampSlotCapacity(value: unknown): number {
+  const n = Math.floor(Number(value));
+  if (!Number.isFinite(n) || n < 1) return EXAM_SLOT_CAPACITY_DEFAULT;
+  return Math.min(EXAM_SLOT_CAPACITY_MAX, Math.max(1, n));
+}
+
+export function isValidExamSlotNumber(value: unknown): boolean {
+  const n = Math.floor(Number(value));
+  return Number.isFinite(n) && n >= 1 && n <= EXAM_SLOT_MAX;
+}
+
+export function blankExamSlot(slotNumber: number): ExamScheduleSlotInput {
+  return {
+    slot_number: slotNumber,
+    exam_date: '',
+    start_time: '09:00',
+    end_time: '11:00',
+    capacity: EXAM_SLOT_CAPACITY_DEFAULT,
+    roster: [],
+  };
+}
+
+/** Editor list: one blank slot when nothing is saved yet; otherwise every slot up to the highest saved number. */
+export function slotsForEditor(configured: ExamScheduleSlotInput[]): ExamScheduleSlotInput[] {
+  if (!configured.length) return [blankExamSlot(1)];
+  const byNumber = new Map(configured.map((slot) => [slot.slot_number, slot]));
+  const highest = Math.max(1, ...configured.map((slot) => slot.slot_number));
+  return Array.from({ length: highest }, (_, i) => byNumber.get(i + 1) ?? blankExamSlot(i + 1));
+}
 
 export type ExamSlotRosterEntry = {
   roll_number: string;
@@ -60,7 +97,7 @@ export function parseScheduleSlotsJson(raw: unknown): ExamScheduleSlotInput[] {
     if (!item || typeof item !== 'object') continue;
     const row = item as Record<string, unknown>;
     const slot_number = Number(row.slot_number);
-    if (!Number.isFinite(slot_number) || slot_number < 1 || slot_number > EXAM_SLOT_COUNT) {
+    if (!isValidExamSlotNumber(slot_number)) {
       continue;
     }
     const rosterRaw = Array.isArray(row.roster) ? row.roster : [];
@@ -86,7 +123,7 @@ export function parseScheduleSlotsJson(raw: unknown): ExamScheduleSlotInput[] {
       exam_date: String(row.exam_date ?? '').trim(),
       start_time: String(row.start_time ?? '').trim(),
       end_time: String(row.end_time ?? '').trim(),
-      capacity: Number(row.capacity) || EXAM_SLOT_CAPACITY_DEFAULT,
+      capacity: clampSlotCapacity(row.capacity),
       roster,
       approval_status: ['draft', 'pending', 'approved', 'rejected'].includes(
         String(row.approval_status ?? 'draft'),
@@ -159,51 +196,38 @@ export function validateSingleScheduleSlot(slot: ExamScheduleSlotInput): string 
   if (new Date(ends_at).getTime() <= new Date(starts_at).getTime()) {
     return `Slot ${slot.slot_number}: end time must be after start time.`;
   }
-  const cap = Math.min(
-    EXAM_SLOT_CAPACITY_DEFAULT,
-    Math.max(1, Number(slot.capacity) || EXAM_SLOT_CAPACITY_DEFAULT),
-  );
+  const cap = clampSlotCapacity(slot.capacity);
   if (slot.roster.length === 0) {
     return `Slot ${slot.slot_number}: upload at least one student (roll number).`;
   }
   if (slot.roster.length > cap) {
-    return `Slot ${slot.slot_number}: maximum ${cap} students allowed (you uploaded ${slot.roster.length}).`;
+    return `Slot ${slot.slot_number}: maximum ${cap} students allowed (you uploaded ${slot.roster.length}). Raise this slot's capacity (up to ${EXAM_SLOT_CAPACITY_MAX}) or move students to another slot.`;
   }
   return null;
 }
 
+/** Any number of slots. Empty slots are ignored; every started slot must be complete. */
 export function validateScheduleSlots(slots: ExamScheduleSlotInput[]): string | null {
-  if (slots.length !== EXAM_SLOT_COUNT) {
-    return `Configure all ${EXAM_SLOT_COUNT} slots (date, start time, end time, and student list).`;
-  }
   const numbers = new Set<number>();
+  let configured = 0;
   for (const slot of slots) {
+    if (!isValidExamSlotNumber(slot.slot_number)) {
+      return `Slot number must be between 1 and ${EXAM_SLOT_MAX}.`;
+    }
     if (numbers.has(slot.slot_number)) {
       return `Duplicate slot number ${slot.slot_number}.`;
     }
     numbers.add(slot.slot_number);
-    if (!slot.exam_date) return `Slot ${slot.slot_number}: exam date is required.`;
-    if (!slot.start_time || !slot.end_time) {
-      return `Slot ${slot.slot_number}: start and end times are required.`;
+    if (!isScheduleSlotPartiallyFilled(slot) && slot.roster.length === 0) continue;
+    if (!isScheduleSlotConfigured(slot)) {
+      return `Slot ${slot.slot_number}: complete date, time, and roster, or clear the slot.`;
     }
-    const starts_at = combineDateAndTime(slot.exam_date, slot.start_time);
-    const ends_at = combineDateAndTime(slot.exam_date, slot.end_time);
-    if (!starts_at || !ends_at) {
-      return `Slot ${slot.slot_number}: invalid date or time.`;
-    }
-    if (new Date(ends_at).getTime() <= new Date(starts_at).getTime()) {
-      return `Slot ${slot.slot_number}: end time must be after start time.`;
-    }
-    const cap = Math.min(EXAM_SLOT_CAPACITY_DEFAULT, Math.max(1, Number(slot.capacity) || EXAM_SLOT_CAPACITY_DEFAULT));
-    if (slot.roster.length === 0) {
-      return `Slot ${slot.slot_number}: upload at least one student (roll number).`;
-    }
-    if (slot.roster.length > cap) {
-      return `Slot ${slot.slot_number}: maximum ${cap} students allowed (you uploaded ${slot.roster.length}).`;
-    }
+    const err = validateSingleScheduleSlot(slot);
+    if (err) return err;
+    configured += 1;
   }
-  for (let n = 1; n <= EXAM_SLOT_COUNT; n++) {
-    if (!numbers.has(n)) return `Slot ${n} is missing.`;
+  if (configured === 0) {
+    return 'Configure at least one slot (date, start time, end time, and student list).';
   }
   return null;
 }
@@ -236,10 +260,7 @@ export function enrichScheduleSlots(slots: ExamScheduleSlotInput[]): ParsedExamS
     ...slot,
     starts_at: combineDateAndTime(slot.exam_date, slot.start_time),
     ends_at: combineDateAndTime(slot.exam_date, slot.end_time),
-    capacity: Math.min(
-      EXAM_SLOT_CAPACITY_DEFAULT,
-      Math.max(1, Number(slot.capacity) || EXAM_SLOT_CAPACITY_DEFAULT),
-    ),
+    capacity: clampSlotCapacity(slot.capacity),
   }));
 }
 
@@ -389,6 +410,19 @@ async function insertSlotRosterRows(
   }
   if (rows.length === 0) return;
 
+  // Large sittings (up to 1500 per slot) — insert in chunks so one statement does not time out.
+  const CHUNK = 250;
+  for (let i = 0; i < rows.length; i += CHUNK) {
+    const chunk = rows.slice(i, i + CHUNK);
+    const chunkError = await insertSlotRosterChunk(admin, chunk);
+    if (chunkError) throw new Error(chunkError);
+  }
+}
+
+async function insertSlotRosterChunk(
+  admin: DbServiceClient,
+  rows: Array<Record<string, unknown>>,
+): Promise<string | null> {
   let { error } = await admin.from('exam_slot_roster_entries').insert(rows);
   if (
     error?.message &&
@@ -420,7 +454,7 @@ async function insertSlotRosterRows(
     const retry = await admin.from('exam_slot_roster_entries').insert(fallbackRows);
     error = retry.error;
   }
-  if (error) throw new Error(error.message);
+  return error?.message ?? null;
 }
 
 export async function createScheduleForSlot(
@@ -496,7 +530,7 @@ export async function rebuildSlotsFromRosterEntries(
         exam_date: meta?.exam_date ?? '',
         start_time: meta?.start_time ?? '09:00',
         end_time: meta?.end_time ?? '11:00',
-        capacity: meta?.capacity ?? EXAM_SLOT_CAPACITY_DEFAULT,
+        capacity: clampSlotCapacity(meta?.capacity),
         roster: bySlot.get(slotNum) ?? [],
       };
     });
@@ -856,47 +890,23 @@ export function schedulesForExamRequest(
   return schedules.filter((s) => s.faculty_exam_request_id === requestId);
 }
 
-/** Only one slot live at a time; slot N after slots 1…N−1 have ended. */
+/** Slots may go live together so up to 5,000 students can sit at once. */
 export function validateSequentialSlotGoLive(
-  related: ExamScheduleRow[],
+  _related: ExamScheduleRow[],
   targetSlotNumber: number,
 ): string | null {
-  if (targetSlotNumber < 1 || targetSlotNumber > EXAM_SLOT_COUNT) {
+  if (!isValidExamSlotNumber(targetSlotNumber)) {
     return 'Invalid slot number.';
   }
-
-  for (let n = 1; n < targetSlotNumber; n++) {
-    const prev = related.find((s) => scheduleSlotNumber(s) === n);
-    if (!prev) return `Slot ${n} schedule is missing.`;
-    if (prev.status === 'live') {
-      return `End Slot ${n} before opening Slot ${targetSlotNumber}.`;
-    }
-    const prevResolved = resolveExamScheduleStatus(prev);
-    if (prev.status !== 'ended' && prevResolved.display !== 'window_ended') {
-      return `Open slots in order: end Slot ${n} before Slot ${targetSlotNumber} can go live.`;
-    }
-  }
-
-  const otherLive = related.find(
-    (s) => s.status === 'live' && scheduleSlotNumber(s) !== targetSlotNumber,
-  );
-  if (otherLive) {
-    const other = scheduleSlotNumber(otherLive) ?? '?';
-    return `End Slot ${other} first. Only one slot can be live at a time.`;
-  }
-
   return null;
 }
 
-/** Lowest slot number that may go live next for this exam request. */
+/** Lowest slot number that is not live yet and can still be opened. Other live slots do not block it. */
 export function nextSequentialSlotToGoLive(related: ExamScheduleRow[]): number | null {
-  const anyLive = related.find((s) => s.status === 'live');
-  if (anyLive) return null;
-
-  for (let n = 1; n <= EXAM_SLOT_COUNT; n++) {
+  for (let n = 1; n <= EXAM_SLOT_MAX; n++) {
     const row = related.find((s) => scheduleSlotNumber(s) === n);
     if (!row) continue;
-    if (row.status === 'live') return null;
+    if (row.status === 'live') continue;
     const resolved = resolveExamScheduleStatus(row);
     const reopenable =
       row.status === 'scheduled' ||
@@ -908,7 +918,7 @@ export function nextSequentialSlotToGoLive(related: ExamScheduleRow[]): number |
   return null;
 }
 
-/** Go live one slot; ends any other live slot on the same exam first. */
+/** Go live one slot. Other slots on the same exam stay live if they were already opened. */
 export async function goLiveExamScheduleSlotSequential(
   admin: DbServiceClient,
   scheduleId: string,
@@ -943,17 +953,6 @@ export async function goLiveExamScheduleSlotSequential(
   if (seqErr) throw new Error(seqErr);
 
   const now = new Date().toISOString();
-  for (const other of related) {
-    if (other.id === scheduleId || other.status !== 'live') continue;
-    await admin
-      .from('exam_schedules')
-      .update({
-        status: 'ended',
-        ends_at: other.ends_at ?? now,
-        updated_at: now,
-      })
-      .eq('id', other.id);
-  }
 
   const startsAtIso = String(row.starts_at ?? '');
   const normalizedEnd = normalizeEndsAtForGoLive(startsAtIso, row.ends_at ?? null);
@@ -1139,7 +1138,7 @@ export async function goLiveElevateXScheduleSlot(
   return goLiveExamScheduleNow(admin, scheduleId, { openWindowNow: true });
 }
 
-/** On publish, at most one slot — must be slot 1. */
+/** Publish: open every requested slot. Several slots may be live together. */
 export async function goLiveExamSchedulesForSlots(
   admin: DbServiceClient,
   requestId: string,
@@ -1147,15 +1146,9 @@ export async function goLiveExamSchedulesForSlots(
 ): Promise<{ updated: number }> {
   const nums = slotNumbers
     .map((n) => Math.floor(Number(n)))
-    .filter((n) => Number.isFinite(n) && n >= 1 && n <= EXAM_SLOT_COUNT);
+    .filter((n) => isValidExamSlotNumber(n));
 
   if (nums.length === 0) return { updated: 0 };
-  if (nums.length > 1) {
-    throw new Error('Only one slot can go live at a time. Open Slot 1 on publish, then Slot 2, and so on.');
-  }
-  if (nums[0] !== 1) {
-    throw new Error('On publish, only Slot 1 can go live. Open Slot 2 and later from Exam schedules after Slot 1 ends.');
-  }
 
   const { data: rows, error } = await admin
     .from('exam_schedules')
@@ -1164,16 +1157,18 @@ export async function goLiveExamSchedulesForSlots(
 
   if (error) throw new Error(error.message);
 
-  const target = (rows ?? []).find(
-    (r) => scheduleSlotNumber(r as ExamScheduleRow) === 1,
-  );
-
-  if (!target?.id) {
-    throw new Error('Slot 1 schedule not found for this exam.');
+  let updated = 0;
+  for (const slotNumber of nums) {
+    const target = (rows ?? []).find(
+      (r) => scheduleSlotNumber(r as ExamScheduleRow) === slotNumber,
+    );
+    if (!target?.id) {
+      throw new Error(`Slot ${slotNumber} schedule not found for this exam.`);
+    }
+    await goLiveExamScheduleNow(admin, String(target.id), { openWindowNow: true });
+    updated += 1;
   }
-
-  await goLiveExamScheduleSlotSequential(admin, String(target.id));
-  return { updated: 1 };
+  return { updated };
 }
 
 export function filterSchedulesForStudentSlots(

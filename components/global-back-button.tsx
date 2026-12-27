@@ -22,7 +22,6 @@ export default function GlobalBackButton() {
     pathname === '/home' ||
     pathname.startsWith('/exams') ||
     pathname.startsWith('/learning') ||
-    pathname.startsWith('/contests') ||
     pathname.startsWith('/leaderboard') ||
     pathname.startsWith('/achievements') ||
     pathname.startsWith('/profile') ||

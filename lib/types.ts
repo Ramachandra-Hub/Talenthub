@@ -61,6 +61,9 @@ export interface Question {
   coding_input_format?: string | null;
   coding_output_format?: string | null;
   coding_hint?: string | null;
+  coding_starter_code?: string | null;
+  coding_default_language?: string | null;
+  coding_test_cases?: Array<{ input: string; expectedOutput: string; explanation?: string }> | null;
 }
 
 export interface Test {

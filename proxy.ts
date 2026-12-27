@@ -31,7 +31,6 @@ const PROTECTED_PREFIXES = [
   '/admin',
   '/profile',
   '/learning',
-  '/contests',
   '/leaderboard',
   '/achievements',
   '/checkout',

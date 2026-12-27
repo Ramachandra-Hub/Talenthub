@@ -43,7 +43,6 @@ export function isOpenCodingLockBlockedPage(pathname: string): boolean {
     pathname === '/' ||
     pathname.startsWith('/dsa') ||
     pathname.startsWith('/dsa-arena') ||
-    pathname.startsWith('/contests') ||
     pathname.startsWith('/home') ||
     pathname.startsWith('/dashboard') ||
     pathname.startsWith('/learning') ||

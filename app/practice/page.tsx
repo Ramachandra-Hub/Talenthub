@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 
 export const metadata = {
   title: 'Practice Arena — PrepIndia',
-  description: 'Daily challenges, topic practice, streaks, and contests.',
+  description: 'Daily challenges, topic practice, and streaks.',
 };
 
 export default function PracticePortalPage() {
@@ -13,9 +13,9 @@ export default function PracticePortalPage() {
       <header className="app-page-header">
         <div className="max-w-5xl mx-auto px-4 space-y-2">
           <span className="app-eyebrow">Practice arena</span>
-          <h1 className="app-title-xl">Drills, contests, and streaks</h1>
+          <h1 className="app-title-xl">Drills, practice, and streaks</h1>
           <p className="app-subtitle">
-            Topic-wise practice, daily challenges, and contest mode — built on top of your existing
+            Topic-wise practice and daily challenges — built on top of your existing
             assessment engine.
           </p>
         </div>
@@ -57,7 +57,7 @@ export default function PracticePortalPage() {
               'Streak tracking',
               'Saved questions & bookmarks',
               'AI hints on demand',
-              'Contest sessions',
+              'Timed practice sessions',
             ].map((feature) => (
               <li
                 key={feature}

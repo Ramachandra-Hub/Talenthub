@@ -10,7 +10,8 @@ export function guardLoginAttempt(
 ): NextResponse | null {
   const ip = clientIp(request);
   const idKey = identifier?.trim().toLowerCase().slice(0, 64) || 'unknown';
-  const perIp = rateLimitInMemory(`login:${route}:ip:${ip}`, isStrictProduction() ? 15 : 40, 60_000);
+  // Campus labs share one public IP. 5,000 students logging in together must not trip a tiny IP cap.
+  const perIp = rateLimitInMemory(`login:${route}:ip:${ip}`, isStrictProduction() ? 8000 : 8000, 60_000);
   if (!perIp.ok) {
     return NextResponse.json(
       { error: 'Too many login attempts. Wait a minute and try again.' },

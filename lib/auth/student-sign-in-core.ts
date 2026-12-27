@@ -188,6 +188,7 @@ export async function runStudentCredentialSignIn(
       rollNumber,
       password: password || 'open-join',
       openJoinProof: openJoinProof || undefined,
+      year: year || undefined,
       redirect: false,
     });
   } catch (err) {

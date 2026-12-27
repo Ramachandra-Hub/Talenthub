@@ -16,6 +16,7 @@ export async function POST(request: Request) {
       userId: auth.ctx.user.id,
       mcqId: String(body.mcqId ?? ''),
       selected: String(body.selected ?? ''),
+      revealFeedback: body.revealFeedback === true,
     });
     return NextResponse.json(data);
   } catch (err) {

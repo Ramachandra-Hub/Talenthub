@@ -20,8 +20,7 @@ import {
 } from '@/components/ui/select';
 import { StatusAlert } from '@/components/ui/status-alert';
 import {
-  EXAM_SLOT_CAPACITY_DEFAULT,
-  EXAM_SLOT_COUNT,
+  clampSlotCapacity,
   type ExamScheduleSlotInput,
 } from '@/lib/exam-schedule-slots';
 import {
@@ -155,11 +154,10 @@ export function RosterSheetImportDialog({
         slots.map((slot) => {
           const imported = result.bySlot.get(slot.slot_number);
           if (!imported?.length) return slot;
+          const cap = clampSlotCapacity(slot.capacity);
           return {
             ...slot,
-            roster: replaceExisting
-              ? imported
-              : [...slot.roster, ...imported].slice(0, EXAM_SLOT_CAPACITY_DEFAULT),
+            roster: (replaceExisting ? imported : [...slot.roster, ...imported]).slice(0, cap),
           };
         }),
         importDefaultPassword,
@@ -318,9 +316,9 @@ export function RosterSheetImportDialog({
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent position="popper" className="z-[260]">
-                          {Array.from({ length: EXAM_SLOT_COUNT }, (_, i) => i + 1).map((slotNumber) => (
-                            <SelectItem key={slotNumber} value={String(slotNumber)}>
-                              Slot {slotNumber}
+                          {slots.map((slot) => (
+                            <SelectItem key={slot.slot_number} value={String(slot.slot_number)}>
+                              Slot {slot.slot_number}
                             </SelectItem>
                           ))}
                         </SelectContent>

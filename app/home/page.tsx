@@ -1,21 +1,10 @@
-import { Libre_Baskerville } from 'next/font/google';
-import { StudentHubLanding } from '@/components/student/student-hub-landing';
-
-const hubDisplay = Libre_Baskerville({
-  subsets: ['latin'],
-  weight: ['400', '700'],
-  variable: '--font-hub-display',
-  display: 'swap',
-});
+import '../elevatex-portal.css';
+import { StudentCommandCenter } from '@/components/student/portal/home/command-center';
 
 export const metadata = {
-  title: 'Student Portal — RCE',
+  title: 'Command Center — ELEVATE-X',
 };
 
 export default function StudentHomePage() {
-  return (
-    <div className={hubDisplay.variable}>
-      <StudentHubLanding />
-    </div>
-  );
+  return <StudentCommandCenter />;
 }

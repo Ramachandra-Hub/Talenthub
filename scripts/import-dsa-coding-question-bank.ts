@@ -1,5 +1,5 @@
 /**
- * Idempotent importer for DSA Arena coding contest question bank.
+ * Idempotent importer for the DSA coding question bank used by the hard open-link exam.
  *
  * Usage:
  *   pnpm exec tsx scripts/import-dsa-coding-question-bank.ts
@@ -36,13 +36,12 @@ function loadEnvLocal() {
 
 async function main() {
   loadEnvLocal();
-  const { importDsaCodingQuestionBank } = await import('../lib/dsa/contest/import-bank');
+  const { importDsaCodingQuestionBank } = await import('../lib/dsa/coding-bank/import-bank');
   const args = process.argv.slice(2);
   const fileIdx = args.indexOf('--file');
   const filePath = fileIdx >= 0 ? args[fileIdx + 1] : undefined;
   const result = await importDsaCodingQuestionBank({
     filePath,
-    seedContests: !args.includes('--skip-contests'),
   });
   console.log(
     JSON.stringify(
@@ -54,10 +53,6 @@ async function main() {
         rejected: result.rejected,
         duplicates: result.duplicates,
         invalid: result.invalid,
-        contestsCreated: result.contests.length,
-        questionsAssignedToContests: result.questionsAssignedToContests,
-        poolRemainingSourceIds: result.poolRemainingSourceIds,
-        contestSlugs: result.contests.map((c) => c.slug),
         warnings: result.issues.filter((i) => i.level === 'warning').length,
       },
       null,

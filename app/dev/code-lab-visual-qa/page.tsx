@@ -94,9 +94,9 @@ export default function CodeLabVisualQaPage() {
   const codingPassed = problems.filter((p) => p.best?.status === 'passed').length;
 
   return (
-    <div className="code-lab min-h-screen pb-10">
-      <div className="mx-auto max-w-[1600px] px-3 py-4 sm:px-5">
-        <p className="mb-3 text-[11px] text-amber-200/80">
+    <div className="code-lab min-h-screen pb-2" style={{ ['--cl-chrome' as string]: '11.5rem' }}>
+      <div className="mx-auto max-w-[1600px] px-2 py-1.5 sm:px-3">
+        <p className="mb-1 text-[10px] text-amber-200/70">
           DEV ONLY — Code Lab visual QA (fixture data, no API calls)
         </p>
         <CodeLabShell

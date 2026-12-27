@@ -19,6 +19,7 @@ import { ACADEMIC_YEARS, DEPARTMENTS } from '@/lib/college-brand';
 import type { ExamScheduleSlotInput } from '@/lib/exam-schedule-slots';
 import {
   filterConfiguredScheduleSlots,
+  slotsForEditor,
   validateSingleScheduleSlot,
 } from '@/lib/exam-schedule-slots';
 import {
@@ -288,12 +289,7 @@ export default function AdminExamsPage() {
     setPublishedSlotNumbers((json.slots ?? []).map((slot) => slot.slot_number));
     if (json.uses_slot_scheduling) setUsesSlotScheduling(true);
     if (json.configured_slots?.length) {
-      const configuredByNumber = new Map(
-        json.configured_slots.map((slot) => [slot.slot_number, slot]),
-      );
-      setScheduleSlots(
-        emptySlots().map((slot) => configuredByNumber.get(slot.slot_number) ?? slot),
-      );
+      setScheduleSlots(slotsForEditor(json.configured_slots));
     }
   };
 
@@ -1088,7 +1084,7 @@ export default function AdminExamsPage() {
 
             {!usesSlotScheduling ? (
               <p className="text-xs text-slate-500">
-                With 8-slot mode off, the exam window uses the start and end date-times above. Students
+                With slot mode off, the exam window uses the start and end date-times above. Students
                 see the exam on their portal during that window.
               </p>
             ) : null}

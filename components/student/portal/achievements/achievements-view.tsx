@@ -4,7 +4,7 @@ import { Lock, Shield } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { PortalPageFrame } from '@/components/student/portal/portal-page-frame';
 
-const CATS = ['DSA', 'Coding', 'Consistency', 'Exams', 'Contests'] as const;
+const CATS = ['DSA', 'Coding', 'Consistency', 'Exams'] as const;
 
 const BADGES = [
   { id: '1', cat: 'DSA', title: 'First Step', description: 'Completed your first mission', unlocked: true, tone: 'emerald' },
@@ -12,7 +12,6 @@ const BADGES = [
   { id: '3', cat: 'Consistency', title: 'Streak Master', description: '7 day coding streak', unlocked: true, tone: 'orange' },
   { id: '4', cat: 'Coding', title: 'Clean Compile', description: 'Pass all tests on first submit', unlocked: false, tone: 'violet' },
   { id: '5', cat: 'Exams', title: 'Exam Ready', description: 'Finish a timed assessment', unlocked: false, tone: 'cyan' },
-  { id: '6', cat: 'Contests', title: 'Podium Push', description: 'Finish top 10 in a contest', unlocked: false, tone: 'orange' },
 ];
 
 export function AchievementsView() {

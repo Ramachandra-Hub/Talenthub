@@ -180,13 +180,13 @@ export default function UsersManagementPage() {
     if (!res.ok) {
       const json = (await res.json().catch(() => ({}))) as { error?: string };
       console.error('Admin users API:', json.error ?? res.status);
-      return;
-    }
+          return;
+        }
     const json = (await res.json()) as { students?: AdminStudentRow[]; users?: AdminStudentRow[] };
-    const rows = json.students ?? json.users ?? [];
-    setUsers(
-      rows.map((u) => ({
-        ...u,
+          const rows = json.students ?? json.users ?? [];
+          setUsers(
+            rows.map((u) => ({
+              ...u,
         branch: (u as AdminStudentRow & { branch?: string | null }).branch ?? null,
         academic_year: (u as AdminStudentRow & { academic_year?: string }).academic_year ?? null,
         roll_number: u.roll_number ?? null,
@@ -983,8 +983,8 @@ export default function UsersManagementPage() {
               <col className="w-[10%]" />
               <col className="w-[28%]" />
             </colgroup>
-            <thead>
-              <tr className="border-b border-gray-200 bg-gray-50">
+              <thead>
+                <tr className="border-b border-gray-200 bg-gray-50">
                 <th className="text-left py-2.5 px-3 font-semibold text-gray-700">Roll</th>
                 <th className="text-left py-2.5 px-3 font-semibold text-gray-700">Student</th>
                 <th className="text-left py-2.5 px-3 font-semibold text-gray-700">Year</th>
@@ -992,34 +992,34 @@ export default function UsersManagementPage() {
                 <th className="text-left py-2.5 px-3 font-semibold text-gray-700">Avg</th>
                 <th className="text-left py-2.5 px-3 font-semibold text-gray-700">Session</th>
                 <th className="text-left py-2.5 px-3 font-semibold text-gray-700">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredUsers.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="text-center py-8 text-gray-500">
-                    No users found
-                  </td>
                 </tr>
-              ) : (
-                filteredUsers.map((user) => (
-                  <tr key={user.id} className="border-b border-gray-100 hover:bg-gray-50">
+              </thead>
+              <tbody>
+                {filteredUsers.length === 0 ? (
+                  <tr>
+                  <td colSpan={7} className="text-center py-8 text-gray-500">
+                      No users found
+                    </td>
+                  </tr>
+                ) : (
+                  filteredUsers.map((user) => (
+                    <tr key={user.id} className="border-b border-gray-100 hover:bg-gray-50">
                     <td className="py-2.5 px-3 text-sm text-gray-900 font-medium">
                       {user.roll_number || '—'}
-                    </td>
+                      </td>
                     <td className="py-2.5 px-3 text-sm min-w-0">
                       <p className="font-medium text-gray-900 truncate">{user.full_name || '—'}</p>
                       <p className="text-xs text-gray-500 truncate">{user.email}</p>
                       <p className="text-xs text-gray-400 truncate lg:hidden">
                         {user.phone || 'No phone'}
                       </p>
-                    </td>
+                      </td>
                     <td className="py-2.5 px-3 text-sm text-gray-600">{user.academic_year || '—'}</td>
                     <td className="py-2.5 px-3 text-sm font-medium text-[#1e3a5f]">
                       {(user.attempt_count ?? 0) > 0
                         ? formatScorePercentLabel(user.best_score)
                         : '—'}
-                    </td>
+                      </td>
                     <td className="py-2.5 px-3 text-sm text-gray-700">
                       {(user.attempt_count ?? 0) > 0
                         ? formatScorePercentLabel(user.avg_score)
@@ -1096,12 +1096,12 @@ export default function UsersManagementPage() {
                           </Button>
                         ) : null}
                       </div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
         </Card>
 
         <p className="text-sm text-gray-600 mt-4">

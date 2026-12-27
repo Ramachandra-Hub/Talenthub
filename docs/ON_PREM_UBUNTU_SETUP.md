@@ -13,7 +13,7 @@ You create the first admin account yourself, then add students, questions and ex
 | Wandbox / remote compilers | Piston (sandboxed runner in Docker) |
 | AWS S3 (optional, currently off) | MinIO (optional) |
 
-**Sized for:** 1 server, 64 CPU cores, ~198 GB RAM — 1,000 students at once (MCQ exams, coding exams, coding hackathons).
+**Sized for:** 1 server, 64 CPU cores, ~198 GB RAM — 5,000 students at once (MCQ exams, coding exams, coding hackathons). Each exam slot capacity is set by the admin, from 1 to 1,500 students.
 Also needed: NVMe/SSD storage, a **wired 1 Gbps (or faster) network link**, a static LAN IP and a **UPS** (battery backup).
 No load balancer or second server is required; PM2 spreads students across CPU cores and Nginx is the single entry point.
 
@@ -85,12 +85,12 @@ sudo systemctl enable --now docker
 
 # Piston API, bound to localhost only.
 # The app asks for 8 s run / 10 s compile limits — Piston's default run limit is 3 s and would reject every job.
-# 40 parallel jobs leaves the other cores for the web app and PostgreSQL.
+# 48 parallel jobs leaves the other cores for the web app and PostgreSQL.
 sudo docker run -d --name piston --restart unless-stopped --privileged \
   -p 127.0.0.1:2000:2000 -v piston_packages:/piston/packages \
   -e PISTON_RUN_TIMEOUT=8000 \
   -e PISTON_COMPILE_TIMEOUT=10000 \
-  -e PISTON_MAX_CONCURRENT_JOBS=40 \
+  -e PISTON_MAX_CONCURRENT_JOBS=48 \
   -e PISTON_OUTPUT_MAX_SIZE=65536 \
   -e PISTON_MAX_PROCESS_COUNT=128 \
   ghcr.io/engineer-man/piston
@@ -172,7 +172,7 @@ pnpm build
 ## Step 9 — Run with PM2 (auto-start on boot)
 
 ```bash
-WEB_INSTANCES=16 pm2 start deploy/onprem/ecosystem.config.cjs --env production
+WEB_INSTANCES=32 pm2 start deploy/onprem/ecosystem.config.cjs --env production
 pm2 save
 pm2 status
 curl -I http://127.0.0.1:3000
@@ -180,8 +180,8 @@ exit   # back to your sudo user
 sudo env PATH=$PATH pm2 startup systemd -u talenthub --hp /home/talenthub
 ```
 
-`pm2 status` should list **16** `talenthub-web` workers, all `online`.
-16 workers × 20 database connections (from `.env`) = 320 connections — Step 12 raises PostgreSQL's limit to 500 to fit.
+`pm2 status` should list **32** `talenthub-web` workers, all `online`.
+32 workers × 20 database connections (from `.env`) = 640 connections — Step 12 raises PostgreSQL's limit to 1000 to fit.
 
 ## Step 10 — Nginx
 
@@ -215,7 +215,7 @@ sudo openssl req -x509 -nodes -days 825 -newkey rsa:2048 \
 Then uncomment the `443` block in `/etc/nginx/sites-available/talenthub` and `sudo systemctl reload nginx`.
 (Self-signed shows a browser warning until the certificate is installed on lab PCs.)
 
-## Step 12 — Tune the server for 1,000 students at once
+## Step 12 — Tune the server for 5,000 students at once
 
 Default Ubuntu, PostgreSQL and Nginx settings break at a few hundred users. Run all four parts once.
 
@@ -223,7 +223,7 @@ Default Ubuntu, PostgreSQL and Nginx settings break at a few hundred users. Run 
 
 ```bash
 sudo -u postgres psql <<'SQL'
-ALTER SYSTEM SET max_connections = 500;
+ALTER SYSTEM SET max_connections = 1000;
 ALTER SYSTEM SET shared_buffers = '32GB';
 ALTER SYSTEM SET effective_cache_size = '128GB';
 ALTER SYSTEM SET work_mem = '16MB';
@@ -257,7 +257,7 @@ sudo systemctl daemon-reload && sudo systemctl restart pm2-talenthub
 **C. Nginx** (default allows only 768 connections per worker):
 
 ```bash
-sudo sed -i 's/worker_connections [0-9]*;/worker_connections 8192;/' /etc/nginx/nginx.conf
+sudo sed -i 's/worker_connections [0-9]*;/worker_connections 16384;/' /etc/nginx/nginx.conf
 grep -q worker_rlimit_nofile /etc/nginx/nginx.conf || sudo sed -i '/^worker_processes/a worker_rlimit_nofile 65535;' /etc/nginx/nginx.conf
 sudo nginx -t && sudo systemctl reload nginx
 ```
@@ -272,9 +272,10 @@ sudo docker ps
 curl -s http://127.0.0.1:3000/api/health
 ```
 
-**Exam-day tips for 1,000 students:**
+**Exam-day tips for 5,000 students:**
 
-- Ask students to log in **10 minutes early** so 1,000 logins don't all happen in the same second.
+- Ask students to log in **10 minutes early** so 5,000 logins don't all happen in the same second.
+- One slot holds up to 1,500 students. For 5,000 at once, open four slots together (for example 1,500 + 1,500 + 1,000 + 1,000).
 - Plan hackathon problems with **≤ 10 test cases**: every test case is a separate compile + run in Piston.
 - Watch the server live during the exam with `htop` (`sudo apt -y install htop`) and `sudo -iu talenthub pm2 monit`.
 
@@ -338,7 +339,7 @@ Restore a backup:
 1. Open `https://YOUR_ADDRESS/api/health` → database should be `ok`.
 2. Log in as admin at `/auth/login/admin` with the email/password from Step 7.
 3. Create your student accounts and test data from the admin dashboard (everything starts empty).
-4. Try the dashboard, DSA contests, run a coding problem, take a test exam.
+4. Try the dashboard, run a coding problem, take a test exam.
 5. Point students to the new address (DNS / announcement).
 6. Since no AWS data is being moved, you can delete the RDS instance and the Vercel project as soon as the above works.
 

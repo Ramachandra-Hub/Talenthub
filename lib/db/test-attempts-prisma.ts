@@ -1303,7 +1303,7 @@ export async function finalizeTestAttemptPrisma(
             }
           : {
               userId: input.userId,
-              status: { in: ['completed', 'submitted'] },
+            status: { in: ['completed', 'submitted'] },
           };
 
       const prior = await tx.testAttempt.findFirst({

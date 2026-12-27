@@ -13,7 +13,7 @@ export type CodingUploadRow = {
   sampleOutput?: string;
   inputFormat?: string;
   outputFormat?: string;
-  difficulty?: 'Easy' | 'Medium';
+  difficulty?: 'Easy' | 'Medium' | 'Hard';
   defaultLanguage?: CodingLanguageId;
   hint?: string;
   testCases?: Array<{ input: string; expectedOutput: string; explanation?: string }>;
@@ -70,7 +70,10 @@ function parseTestCasesJson(raw: string | undefined): CodingUploadRow['testCases
 }
 
 function resolveLang(row: CodingUploadRow): CodingLanguageId | undefined {
-  return row.defaultLanguage === 'python' ? 'python' : row.defaultLanguage === 'c' ? 'c' : undefined;
+  if (row.defaultLanguage === 'python' || row.defaultLanguage === 'c' || row.defaultLanguage === 'java') {
+    return row.defaultLanguage;
+  }
+  return undefined;
 }
 
 function rowToProblem(
@@ -239,13 +242,15 @@ export function parseCodingProblemsJson(
         sampleOutput: String(r.sampleOutput ?? r.sample_output ?? ''),
         inputFormat: typeof r.inputFormat === 'string' ? r.inputFormat : undefined,
         outputFormat: typeof r.outputFormat === 'string' ? r.outputFormat : undefined,
-        difficulty: r.difficulty === 'Medium' ? 'Medium' : 'Easy',
+        difficulty: r.difficulty === 'Hard' ? 'Hard' : r.difficulty === 'Medium' ? 'Medium' : 'Easy',
         defaultLanguage:
-          r.defaultLanguage === 'python' || r.default_language === 'python'
-            ? 'python'
-            : r.defaultLanguage === 'c' || r.default_language === 'c'
-              ? 'c'
-              : defaultLanguage,
+          r.defaultLanguage === 'java' || r.default_language === 'java'
+            ? 'java'
+            : r.defaultLanguage === 'python' || r.default_language === 'python'
+              ? 'python'
+              : r.defaultLanguage === 'c' || r.default_language === 'c'
+                ? 'c'
+                : defaultLanguage,
         hint: typeof r.hint === 'string' ? r.hint : undefined,
         testCases: Array.isArray(r.testCases)
           ? (r.testCases as CodingUploadRow['testCases'])
@@ -332,13 +337,15 @@ export function parseCodingProblemsCsv(
         sampleOutput: get('sample_output'),
         inputFormat: get('input_format') || undefined,
         outputFormat: get('output_format') || undefined,
-        difficulty: get('difficulty') === 'Medium' ? 'Medium' : 'Easy',
+        difficulty: get('difficulty') === 'Hard' ? 'Hard' : get('difficulty') === 'Medium' ? 'Medium' : 'Easy',
         defaultLanguage:
-          get('default_language') === 'python'
-            ? 'python'
-            : get('default_language') === 'c'
-              ? 'c'
-              : defaultLanguage,
+          get('default_language') === 'java'
+            ? 'java'
+            : get('default_language') === 'python'
+              ? 'python'
+              : get('default_language') === 'c'
+                ? 'c'
+                : defaultLanguage,
         hint: get('hint') || undefined,
         testCases: parseTestCasesJson(get('test_cases_json')),
       },

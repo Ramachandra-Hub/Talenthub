@@ -1,7 +1,6 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import Link from 'next/link';
 import { ElevateXScorecardView } from '@/components/placement/elevatex-scorecard-view';
 import type { PlacementScorecard } from '@/lib/placement/types';
 import { DEFAULT_EXAM_STUDENT_PASSWORD } from '@/lib/roster-credentials-export';
@@ -125,7 +124,7 @@ export default function AdminDsaHardOpenPage() {
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-            DSA Contests · Open link
+            Hard coding · Open link
           </p>
           <h1 className="text-2xl font-bold text-[#0c2340]">Hard Coding Open Link</h1>
           <p className="mt-1 max-w-2xl text-sm text-slate-600">
@@ -157,12 +156,6 @@ export default function AdminDsaHardOpenPage() {
             />
           </label>
           <div className="flex gap-2">
-            <Link
-              href="/admin/dsa-arena/contests"
-              className="rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-700"
-            >
-              Contests
-            </Link>
             <button
               type="button"
               disabled={busy}

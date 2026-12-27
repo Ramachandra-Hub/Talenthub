@@ -252,7 +252,9 @@ export async function GET() {
   for (const schedule of schedules) {
     const reqId = schedule.faculty_exam_request_id;
     if (!reqId || examTitlesByRequestId.has(reqId)) continue;
-    const baseTitle = schedule.title.split(' \u00b7 Slot')[0]?.trim();
+    const baseTitle = schedule.title
+      .replace(/\s+[^\w\s]\s+Slot\s+\d+.*$/i, '')
+      .trim();
     if (baseTitle) examTitlesByRequestId.set(reqId, baseTitle);
   }
 

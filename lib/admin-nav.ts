@@ -1,11 +1,6 @@
 export const ADMIN_NAV_ITEMS = [
   { href: '/admin/dashboard', label: 'Overview', description: 'College-wide performance summary' },
   {
-    href: '/admin/dsa-arena/contests',
-    label: 'DSA Contests',
-    description: 'DSA Arena coding contest analytics and submissions',
-  },
-  {
     href: '/admin/dsa-arena/hard-open',
     label: 'Hard Coding Open Link',
     description: 'IV Year open-link hard coding exam from the 50-question bank',

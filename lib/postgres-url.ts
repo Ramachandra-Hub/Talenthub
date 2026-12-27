@@ -63,7 +63,7 @@ function envSetupHint(): string {
   if (isVercelRuntime()) {
     return 'Vercel → Project → Settings → Environment Variables → Production: set DATABASE_URL, DIRECT_URL, AUTH_SECRET, AUTH_URL, then Redeploy.';
   }
-  return 'Copy .env.local.example to .env.local and paste your AWS RDS DATABASE_URL and AUTH_SECRET, then restart npm run dev.';
+  return 'Copy .env.local.example to .env.local and set DATABASE_URL to your on-prem PostgreSQL server, then restart the dev server.';
 }
 
 /** Detect common copy-paste mistakes (psql CLI, shell export, hostname only). */
@@ -309,8 +309,7 @@ export function resolvePostgresUrl(): string | null {
 
 export function postgresUrlSetupHint(): string {
   return (
-    'Set DATABASE_URL in .env.local (AWS RDS PostgreSQL connection string), ' +
-    'or set POSTGRES_URL / RDS_HOST + DATABASE_PASSWORD.'
+    'Set DATABASE_URL in .env.local to your on-prem PostgreSQL connection string.'
   );
 }
 

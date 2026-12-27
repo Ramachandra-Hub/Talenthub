@@ -1,6 +1,7 @@
 import type { FacultyExamQuestion } from '@/lib/faculty-exams';
 import { allSyllabusUnits } from '@/lib/exam-builder/syllabus';
 import { C_LANGUAGE_MCQS } from '@/lib/placement/c-language-mcq-bank';
+import { JAVA_ARRAY_MCQS } from '@/lib/placement/java-array-mcq-bank';
 
 export type SyllabusTagDef = { slug: string; name: string };
 
@@ -136,6 +137,15 @@ const BY_SLUG: Partial<Record<string, RawMcq[]>> = {
     },
   ],
   'technical-c-language': C_LANGUAGE_MCQS.map((item) => ({
+    question_text: item.q,
+    option_a: item.options[0],
+    option_b: item.options[1],
+    option_c: item.options[2],
+    option_d: item.options[3],
+    correct_answer: item.correct,
+    explanation: item.explanation,
+  })),
+  'technical-java': JAVA_ARRAY_MCQS.map((item) => ({
     question_text: item.q,
     option_a: item.options[0],
     option_b: item.options[1],

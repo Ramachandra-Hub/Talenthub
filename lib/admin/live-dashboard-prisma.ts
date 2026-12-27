@@ -470,7 +470,7 @@ async function loadFreshScheduleAttemptsPrisma(schedule: ExamScheduleRow): Promi
       ],
     },
     orderBy: [{ completedAt: 'desc' }, { createdAt: 'desc' }],
-    take: 800,
+    take: 6000,
   });
 
   const out: RollupAttempt[] = [];
@@ -573,7 +573,7 @@ export async function loadElevateXLiveSubmittedUserIdsPrisma(
     },
     select: { userId: true },
     distinct: ['userId'],
-    take: 3000,
+    take: 6000,
   });
   return new Set(rows.map((r) => r.userId));
 }
@@ -694,7 +694,7 @@ export async function buildAllLiveWritingActivityPrisma(
         },
         select: { userId: true },
         distinct: ['userId'],
-        take: 3000,
+        take: 6000,
       })
     : [];
   const submittedUserIds =
@@ -745,7 +745,7 @@ export async function loadElevateXSessionSubmittedEntriesPrisma(
       ],
     },
     orderBy: { completedAt: 'desc' },
-    take: 800,
+    take: 6000,
     select: {
       id: true,
       userId: true,

@@ -1,7 +1,7 @@
 import * as XLSX from 'xlsx';
 import {
-  EXAM_SLOT_CAPACITY_DEFAULT,
-  EXAM_SLOT_COUNT,
+  EXAM_SLOT_CAPACITY_MAX,
+  EXAM_SLOT_MAX,
   normalizeRoll,
   splitCsvLine,
   type ExamSlotRosterEntry,
@@ -97,7 +97,7 @@ export function normalizeSlotNumber(value: string): number | null {
   const match = raw.match(/(\d+)/);
   if (!match) return null;
   const num = Number(match[1]);
-  if (!Number.isFinite(num) || num < 1 || num > EXAM_SLOT_COUNT) return null;
+  if (!Number.isFinite(num) || num < 1 || num > EXAM_SLOT_MAX) return null;
   return Math.floor(num);
 }
 
@@ -263,11 +263,11 @@ export function buildSlotRosterImport(
   }
 
   for (const [slotNumber, roster] of bySlot.entries()) {
-    if (roster.length > EXAM_SLOT_CAPACITY_DEFAULT) {
+    if (roster.length > EXAM_SLOT_CAPACITY_MAX) {
       warnings.push(
-        `Slot ${slotNumber} has ${roster.length} students. Only the first ${EXAM_SLOT_CAPACITY_DEFAULT} will be kept.`,
+        `Slot ${slotNumber} has ${roster.length} students. Only the first ${EXAM_SLOT_CAPACITY_MAX} will be kept.`,
       );
-      bySlot.set(slotNumber, roster.slice(0, EXAM_SLOT_CAPACITY_DEFAULT));
+      bySlot.set(slotNumber, roster.slice(0, EXAM_SLOT_CAPACITY_MAX));
     }
   }
 

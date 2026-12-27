@@ -53,16 +53,16 @@ const WORLD_BLUEPRINT: Array<{
   y: number;
   boss?: boolean;
 }> = [
-  { id: 'basics', title: 'Basics', shortLabel: 'BASICS', x: 12, y: 72 },
-  { id: 'arrays', title: 'Arrays', shortLabel: 'ARRAYS', topicSlug: 'arrays', x: 28, y: 48 },
-  { id: 'strings', title: 'Strings', shortLabel: 'STRINGS', topicSlug: 'strings', x: 46, y: 62 },
-  { id: 'sorting', title: 'Sorting', shortLabel: 'SORTING', topicSlug: 'sorting', x: 58, y: 38 },
-  { id: 'searching', title: 'Searching', shortLabel: 'SEARCH', topicSlug: 'searching', x: 72, y: 55 },
-  { id: 'linked-lists', title: 'Linked Lists', shortLabel: 'LISTS', x: 78, y: 28 },
-  { id: 'stacks-queues', title: 'Stacks & Queues', shortLabel: 'STACK', x: 88, y: 48 },
-  { id: 'trees', title: 'Trees', shortLabel: 'TREES', x: 84, y: 72 },
-  { id: 'graphs', title: 'Graphs', shortLabel: 'GRAPH', x: 68, y: 82 },
-  { id: 'dsa-master', title: 'DSA Master', shortLabel: 'MASTER', x: 92, y: 18, boss: true },
+  { id: 'basics', title: 'Basics', shortLabel: 'BASICS', x: 14, y: 78 },
+  { id: 'arrays', title: 'Arrays', shortLabel: 'ARRAYS', topicSlug: 'arrays', x: 32, y: 58 },
+  { id: 'strings', title: 'Strings', shortLabel: 'STRINGS', topicSlug: 'strings', x: 48, y: 68 },
+  { id: 'sorting', title: 'Sorting', shortLabel: 'SORTING', topicSlug: 'sorting', x: 58, y: 42 },
+  { id: 'searching', title: 'Searching', shortLabel: 'SEARCH', topicSlug: 'searching', x: 70, y: 54 },
+  { id: 'linked-lists', title: 'Linked Lists', shortLabel: 'LISTS', x: 76, y: 30 },
+  { id: 'stacks-queues', title: 'Stacks & Queues', shortLabel: 'STACK', x: 86, y: 46 },
+  { id: 'trees', title: 'Trees', shortLabel: 'TREES', x: 82, y: 70 },
+  { id: 'graphs', title: 'Graphs', shortLabel: 'GRAPH', x: 64, y: 80 },
+  { id: 'dsa-master', title: 'DSA Master', shortLabel: 'MASTER', x: 90, y: 18, boss: true },
 ];
 
 function hashSeed(value: string): number {
@@ -150,6 +150,12 @@ function buildMissions(week: ApiWeek | undefined): ArenaMission[] {
           ? 'brain_candy'
           : 'code';
 
+    const dayHref = isLocked ? null : `/dsa/day/${day.id}`;
+    const href =
+      type === 'brain_candy' && dayHref
+        ? `${dayHref}/challenge`
+        : dayHref;
+
     missions.push({
       id: day.id,
       type,
@@ -166,7 +172,7 @@ function buildMissions(week: ApiWeek | undefined): ArenaMission[] {
             ? 'Harder problem set. Earn more XP and prove the zone.'
             : `Solve ${week.topicName.toLowerCase()} coding problems for Day ${day.dayNumber}.`,
       status: isDone ? 'completed' : isLocked ? 'locked' : isActive ? 'available' : 'locked',
-      href: isLocked ? null : `/dsa/day/${day.id}`,
+      href,
       xp: type === 'challenge' ? 100 : type === 'brain_candy' ? 40 : 50 + day.dayNumber * 10,
       coins: type === 'challenge' ? 20 : 10 + day.dayNumber * 2,
       progressLabel: isDone

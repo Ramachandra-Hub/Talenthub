@@ -4,7 +4,7 @@ import type { CodeLabProblem } from '@/components/student/portal/coding/code-lab
 
 type Props = {
   problem: CodeLabProblem;
-  /** Expand all sections in-flow (no nested scroll clip). Used by contest Code Lab. */
+  /** Expand all sections in-flow (no nested scroll clip). Used by coding exams. */
   expandAll?: boolean;
 };
 

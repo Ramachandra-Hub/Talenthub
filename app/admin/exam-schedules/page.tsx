@@ -399,7 +399,7 @@ export default function AdminExamSchedulesPage() {
     <div className="space-y-6">
       <AdminPageHeader
         title="Live & upcoming exams"
-        description="Slot exams go live one at a time (Slot 1, then 2, …). End the current slot before opening the next."
+        description="Open any slot when its students should start. Several slots can be live together, up to 5,000 students at once."
       />
 
       {loadWarning ? (

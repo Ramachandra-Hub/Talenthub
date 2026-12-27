@@ -158,7 +158,7 @@ export function StudentHubLanding() {
             {/* DSA — secondary; visible always; gated when unassigned */}
             {paths.dsa.available ? (
               <Link
-                href={paths.dsa.href}
+                href="/dsa-arena"
                 className="group relative lg:col-span-5 overflow-hidden border border-white/12 bg-[#08141f]/40 p-7 sm:p-8 transition-colors hover:border-[#c9b896]/40 hover:bg-[#0c1c2c]/65 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#c9b896]"
               >
                 <p className="text-[10px] font-semibold uppercase tracking-[0.32em] text-[#c9b896]/80">
