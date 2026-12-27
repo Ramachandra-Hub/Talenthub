@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 /**
  * Prisma-backed RDS service client (RDS / Vercel trial).
  * Implements the subset of PostgREST-style chaining used across app/api and lib.
@@ -61,7 +62,19 @@ let sql: ReturnType<typeof postgres> | null = null;
 function getSql() {
   const raw = resolvePostgresUrl();
   if (!raw) throw new Error('DATABASE_URL is not configured');
-  const url = stripDriverUnsafeUrlParams(raw);
+  const parsed = new URL(raw);
+  const certPath = parsed.searchParams.get('sslcert');
+  const driverUrl = new URL(stripDriverUnsafeUrlParams(raw));
+
+  for (const key of [
+    'sslaccept', 'sslcert', 'schema',
+    'connection_limit', 'pool_timeout',
+    'pgbouncer', 'statement_cache_size'
+  ]) {
+    driverUrl.searchParams.delete(key);
+  }
+
+  const url = driverUrl.toString();
   if (!sql) {
     const needsSsl =
       url.includes('rds.amazonaws.com') ||
@@ -71,7 +84,15 @@ function getSql() {
       max: onVercel ? 1 : 5,
       prepare: false,
       connect_timeout: 15,
-      ...(needsSsl ? { ssl: 'require' as const } : {}),
+      ...(needsSsl || certPath ? {
+        ssl: {
+          rejectUnauthorized: true,
+          host: parsed.hostname,
+          ...(certPath ? {
+            ca: readFileSync(certPath, 'utf8'),
+          } : {}),
+        },
+      } : {}),
     });
   }
   return sql;
