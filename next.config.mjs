@@ -3,8 +3,24 @@ import { fileURLToPath } from 'node:url';
 
 const projectRoot = path.dirname(fileURLToPath(import.meta.url));
 
+// Next dev blocks its own scripts for any host other than localhost, so pages opened by
+// LAN / Tailscale IP never hydrate (dropdowns and sign-in do nothing).
+const allowedDevOrigins = [
+  '10.*.*.*',
+  '172.*.*.*',
+  '192.168.*.*',
+  '100.*.*.*',
+  '59.145.172.213',
+  '*.local',
+  ...(process.env.DEV_ALLOWED_ORIGINS ?? '')
+    .split(',')
+    .map((h) => h.trim())
+    .filter(Boolean),
+];
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  allowedDevOrigins,
   turbopack: {
     root: projectRoot,
   },
