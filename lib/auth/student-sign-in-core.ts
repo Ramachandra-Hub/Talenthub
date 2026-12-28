@@ -1,19 +1,13 @@
 import { signIn } from '@/auth';
-import { studentAuthEmail, validatePassword, validateRollNumber } from '@/lib/college-auth';
+import { studentAuthEmail, validateRollNumber } from '@/lib/college-auth';
 import { normalizeRoll } from '@/lib/exam-schedule-slots';
 import { ensureSchemaForAuth } from '@/lib/db/ensure-schema-for-auth';
 import { classifyDatabaseError } from '@/lib/db/rds-connectivity';
 import { getAuthSetupErrors } from '@/lib/auth/config-check';
 import { prisma } from '@/lib/prisma';
 import { createStudentSessionId } from '@/lib/student-session-cookie';
-import { hashPassword } from '@/lib/password';
 import { COLLEGE } from '@/lib/college-brand';
-import { isFourthYearForDsa } from '@/lib/dsa/roster';
-import {
-  ensureRosterStudentAccount,
-  isSampleStudentPassword,
-  isRollOnExamRoster,
-} from '@/lib/auth/student-roster-gate';
+import { ensureRosterStudentAccount } from '@/lib/auth/student-roster-gate';
 
 export { copyAuthSessionCookiesToResponse } from '@/lib/auth/copy-auth-session-cookies';
 
@@ -31,72 +25,6 @@ export type StudentSignInInput = {
 export type StudentSignInResult =
   | { error: string }
   | { userId: string; email: string; sessionId: string };
-
-/**
- * IV Year (4th year) students may self-provision on first login with the sample password.
- * No exam roster upload is required for them.
- */
-async function ensureIvYearStudentAccount(input: {
-  rollNumber: string;
-  password: string;
-  department: string;
-  year: string;
-}): Promise<{ error?: string }> {
-  const email = studentAuthEmail(input.rollNumber);
-  const existing = await prisma.user.findFirst({
-    where: {
-      OR: [
-        { rollNumber: input.rollNumber },
-        { rollNumber: input.rollNumber.replace(/\s+/g, '') },
-        { email },
-      ],
-    },
-    include: { adminUser: true },
-  });
-
-  if (existing?.adminUser) {
-    return { error: 'This account cannot sign in as a student.' };
-  }
-
-  const passErr = validatePassword(input.password);
-  if (passErr) return { error: passErr };
-
-  const usingSample = isSampleStudentPassword(input.password);
-  const passwordHash = await hashPassword(input.password);
-
-  if (existing) {
-    // IV Year + sample password always unlocks the account (resets hash).
-    // Also set hash when the account has no password yet.
-    const mustResetPassword = usingSample || !existing.passwordHash;
-    await prisma.user.update({
-      where: { id: existing.id },
-      data: {
-        branch: input.department || existing.branch || undefined,
-        academicYear: input.year || existing.academicYear || undefined,
-        college: COLLEGE.shortName,
-        userRole: 'student',
-        ...(mustResetPassword ? { passwordHash } : {}),
-      },
-    });
-    return {};
-  }
-
-  await prisma.user.create({
-    data: {
-      email,
-      passwordHash,
-      rollNumber: input.rollNumber.replace(/\s+/g, ''),
-      fullName: input.rollNumber,
-      branch: input.department || null,
-      academicYear: input.year,
-      college: COLLEGE.shortName,
-      userRole: 'student',
-      subscriptionStatus: 'free',
-    },
-  });
-
-  return {};
-}
 
 export async function runStudentCredentialSignIn(
   input: StudentSignInInput,
@@ -130,54 +58,21 @@ export async function runStudentCredentialSignIn(
   const rollErr = validateRollNumber(rollNumber);
   if (rollErr) return { error: rollErr };
 
-  const isIvYear = isFourthYearForDsa(year);
-
   if (!openJoinProof) {
-    if (isIvYear) {
-      // IV Year: sample password (Exam2026) or any valid password — self-provision allowed.
-      try {
-        const provisioned = await ensureIvYearStudentAccount({
-          rollNumber,
-          password,
-          department,
-          year,
-        });
-        if (provisioned.error) return { error: provisioned.error };
-      } catch (err) {
-        console.error('[student signin] IV Year provision failed:', err);
-        const message = err instanceof Error ? err.message : String(err);
-        if (!/unique|duplicate/i.test(message)) {
-          const { remediation } = classifyDatabaseError(message);
-          return { error: remediation[0] ?? 'Could not create student account.' };
-        }
-      }
-    } else {
-      // Non-IV: must be on exam roster. Sample password alone is not enough.
-      if (isSampleStudentPassword(password)) {
-        const onRoster = await isRollOnExamRoster(rollNumber);
-        if (!onRoster) {
-          return {
-            error:
-              'Sample password login is only for IV Year (4th year). Select IV Year, or ask faculty to add your roll to the exam roster.',
-          };
-        }
-      }
-
-      try {
-        const rostered = await ensureRosterStudentAccount({
-          rollNumber,
-          password,
-          department,
-          year,
-        });
-        if (rostered.error) return { error: rostered.error };
-      } catch (err) {
-        console.error('[student signin] roster provision failed:', err);
-        const message = err instanceof Error ? err.message : String(err);
-        if (!/unique|duplicate/i.test(message)) {
-          const { remediation } = classifyDatabaseError(message);
-          return { error: remediation[0] ?? 'Could not verify exam roster.' };
-        }
+    try {
+      const rostered = await ensureRosterStudentAccount({
+        rollNumber,
+        password,
+        department,
+        year,
+      });
+      if (rostered.error) return { error: rostered.error };
+    } catch (err) {
+      console.error('[student signin] roster provision failed:', err);
+      const message = err instanceof Error ? err.message : String(err);
+      if (!/unique|duplicate/i.test(message)) {
+        const { remediation } = classifyDatabaseError(message);
+        return { error: remediation[0] ?? 'Could not verify exam roster.' };
       }
     }
   }
@@ -202,15 +97,8 @@ export async function runStudentCredentialSignIn(
       if (openJoinProof) {
         return { error: 'Could not start the open-link exam session. Try joining again.' };
       }
-      if (isIvYear) {
-        return {
-          error:
-            'Invalid password. IV Year students may use the sample password Exam2026 on first login.',
-        };
-      }
       return {
-        error:
-          'Invalid roll number or password. Non–IV Year students must be on the exam roster.',
+        error: 'Invalid roll number or password. Your roll must be on the exam roster.',
       };
     }
     if (message.includes('schema') || message.includes('Database tables')) {
@@ -223,15 +111,8 @@ export async function runStudentCredentialSignIn(
     if (openJoinProof) {
       return { error: 'Could not start the open-link exam session. Try joining again.' };
     }
-    if (isIvYear) {
-      return {
-        error:
-          'Invalid password. IV Year students may use the sample password Exam2026 on first login.',
-      };
-    }
     return {
-      error:
-        'Invalid roll number or password. Non–IV Year students must be on the exam roster.',
+      error: 'Invalid roll number or password. Your roll must be on the exam roster.',
     };
   }
 
@@ -256,9 +137,7 @@ export async function runStudentCredentialSignIn(
 
   if (!user) {
     return {
-      error: isIvYear
-        ? 'Could not create your IV Year account. Try again with the sample password Exam2026.'
-        : 'Account not found. Ask faculty to add your roll to the exam roster.',
+      error: 'Account not found. Ask faculty to add your roll to the exam roster.',
     };
   }
 

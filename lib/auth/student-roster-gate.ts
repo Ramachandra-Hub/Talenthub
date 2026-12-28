@@ -5,16 +5,12 @@ import { studentAuthEmail, validatePassword } from '@/lib/college-auth';
 import { hashPassword } from '@/lib/password';
 import { COLLEGE } from '@/lib/college-brand';
 
-/** Shared sample password for IV Year self-login (and roster defaults). */
+/** Default password issued with an exam roster when the row has none. */
 export function sampleStudentPassword(): string {
   return (
     process.env.EXAM_STUDENT_DEFAULT_PASSWORD?.trim() ||
     DEFAULT_EXAM_STUDENT_PASSWORD
   );
-}
-
-export function isSampleStudentPassword(password: string): boolean {
-  return password.trim() === sampleStudentPassword();
 }
 
 function rollVariants(roll: string): string[] {
@@ -84,8 +80,8 @@ export async function isRollOnExamRoster(rollNumber: string): Promise<boolean> {
 }
 
 /**
- * Non-IV students may only sign in when their roll is on an exam roster.
- * Creates the auth account on first login if the password matches the roster / sample default.
+ * Students may only sign in when their roll is on an exam roster.
+ * Creates the auth account on first login if the password matches the roster credentials.
  */
 export async function ensureRosterStudentAccount(input: {
   rollNumber: string;
@@ -97,7 +93,7 @@ export async function ensureRosterStudentAccount(input: {
   if (!hit) {
     return {
       error:
-        'Your roll number is not on the exam roster. Only IV Year (4th year) students can sign in with the sample password without a roster entry. Ask faculty to add you to the roster.',
+        'Your roll number is not on the exam roster. Ask faculty to add you to the roster.',
     };
   }
 
