@@ -134,7 +134,7 @@ export default function PlacementAssessmentStartPage() {
           <p className="mt-1">Each student gets one attempt.</p>
           {status.attemptId ? (
             <Link href={`/placement/result/${status.attemptId}`} className="mt-2 inline-block underline">
-              View your report
+              View submission confirmation
             </Link>
           ) : null}
         </div>

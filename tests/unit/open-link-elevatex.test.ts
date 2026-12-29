@@ -155,6 +155,14 @@ describe('open-link ElevateX paper', () => {
     expect(withGeneratedInsertId({ id: 'kept', title: 'x' }).id).toBe('kept');
   });
 
+  it('keeps the student finish page free of marks and the individual report', async () => {
+    const { readFileSync } = await import('node:fs');
+    const page = readFileSync('app/placement/result/[attemptId]/page.tsx', 'utf8');
+    expect(page).toContain('Thank you.');
+    expect(page).not.toContain('ElevateXScorecardView');
+    expect(page).not.toContain('Your examination report');
+  });
+
   it('keeps an open-link window that already covers the paper', () => {
     const startsAt = new Date('2026-12-29T10:00:00.000Z');
     const endsAt = new Date('2026-12-29T14:00:00.000Z');

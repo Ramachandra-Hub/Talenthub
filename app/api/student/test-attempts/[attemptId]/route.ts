@@ -97,6 +97,7 @@ export async function GET(request: Request, context: RouteContext) {
     const completed =
       Boolean(row.completedAt) || row.status === 'completed' || row.status === 'submitted';
     const attemptRow = row as unknown as AttemptRow;
+    const showScore = auth.ctx.resolved.role === 'admin';
 
     return NextResponse.json({
       id: row.id,
@@ -105,7 +106,7 @@ export async function GET(request: Request, context: RouteContext) {
       source: 'server',
       testTitle: row.testTitle ?? 'Examination',
       testId: row.testId,
-      scorePercent: completed ? scoreFromAttemptRow(attemptRow) : null,
+      scorePercent: showScore && completed ? scoreFromAttemptRow(attemptRow) : null,
       completedAt: row.completedAt?.toISOString() ?? null,
       referenceId: row.id,
     });
