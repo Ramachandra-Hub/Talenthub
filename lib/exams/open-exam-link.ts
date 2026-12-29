@@ -163,7 +163,18 @@ async function joinOpenLinkGuest(input: {
     orderBy: { createdAt: 'desc' },
     select: { id: true, status: true, startsAt: true, endsAt: true },
   });
-  if (!schedule || schedule.status !== 'live') throw new Error('This examination is not open now.');
+  if (!schedule) throw new Error('This examination is not open now.');
+  const startsAt = schedule.startsAt?.getTime() ?? 0;
+  const windowOpen = startsAt <= now && (!schedule.endsAt || schedule.endsAt.getTime() > now);
+  if (!windowOpen || schedule.status === 'ended' || schedule.status === 'cancelled') {
+    throw new Error('This examination is not open now.');
+  }
+  if (schedule.status !== 'live') {
+    await prisma.examSchedule.update({
+      where: { id: schedule.id },
+      data: { status: 'live' },
+    });
+  }
 
   const email = normalizeGuestEmail(details.email);
   const rollNumber = guestRollForEmail(email);

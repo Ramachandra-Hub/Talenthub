@@ -52,15 +52,19 @@ export async function POST(request: NextRequest) {
         endTime,
         status,
         createdBy: auth.ctx.user.id,
-        subjects: {
-          createMany: {
-            data: mappings.map((row) => ({
-              subjectId: row.subjectId,
-              assessmentFormat: row.assessmentFormat,
-              rubricConfig: row.rubricConfig ?? undefined,
-            })),
-          },
-        },
+        ...(mappings.length
+          ? {
+              subjects: {
+                createMany: {
+                  data: mappings.map((row) => ({
+                    subjectId: row.subjectId,
+                    assessmentFormat: row.assessmentFormat,
+                    rubricConfig: row.rubricConfig ?? undefined,
+                  })),
+                },
+              },
+            }
+          : {}),
       },
       select: { id: true },
     });

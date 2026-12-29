@@ -40,6 +40,7 @@ import {
 } from '@/lib/exams/programming-subjects';
 import { ProExamRubricPanel } from '@/components/admin/pro-exam-rubric-panel';
 import type { SubjectRubricConfig } from '@/lib/exams/pro-exam-rubric';
+import { localDateTimeValue } from '@/lib/datetime-local';
 
 type Subject = {
   id: string;
@@ -119,8 +120,8 @@ function defaultForm(): FormState {
     duration: 60,
     total_marks: 100,
     passing_marks: 35,
-    start_time: now.toISOString().slice(0, 16),
-    end_time: inOneHour.toISOString().slice(0, 16),
+    start_time: localDateTimeValue(now),
+    end_time: localDateTimeValue(inOneHour),
     status: 'draft',
   };
 }
@@ -171,7 +172,7 @@ export default function AdminExamsPage() {
 
   const totalPages = Math.max(1, Math.ceil(filteredSubjects.length / pageSize));
 
-  const canSave = form.title.trim().length > 0 && selectedIds.length > 0 && !saving;
+  const canSave = form.title.trim().length > 0 && (selectedIds.length > 0 || openLinkEnabled) && !saving;
 
   useEffect(() => {
     const warnBeforeClose = (e: BeforeUnloadEvent) => {
@@ -311,8 +312,8 @@ export default function AdminExamsPage() {
       duration: exam.duration,
       total_marks: exam.total_marks,
       passing_marks: exam.passing_marks,
-      start_time: exam.start_time.slice(0, 16),
-      end_time: exam.end_time.slice(0, 16),
+      start_time: localDateTimeValue(new Date(exam.start_time)),
+      end_time: localDateTimeValue(new Date(exam.end_time)),
       status: exam.status,
     });
     setSelectedIds(exam.subjects.map((s) => s.id));
@@ -898,7 +899,12 @@ export default function AdminExamsPage() {
                   setOpenLinkEnabled(e.target.checked);
                   if (e.target.checked) {
                     setUsesSlotScheduling(false);
-                    setForm((prev) => ({ ...prev, duration: Math.max(prev.duration, 90) }));
+                    setForm((prev) => ({
+                      ...prev,
+                      duration: 90,
+                      total_marks: 150,
+                      passing_marks: 0,
+                    }));
                   }
                 }}
               />

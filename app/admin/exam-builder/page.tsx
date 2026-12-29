@@ -35,6 +35,13 @@ import {
 import type { FacultyExamQuestion } from '@/lib/faculty-exams';
 import { parseMcqCsv, parseMcqPlainText } from '@/lib/exam-builder/parse-manual-mcqs';
 import { cn } from '@/lib/utils';
+import { localDateTimeValue } from '@/lib/datetime-local';
+
+function defaultOpenLinkWindow() {
+  const start = new Date();
+  const end = new Date(start.getTime() + 4 * 60 * 60 * 1000);
+  return { start: localDateTimeValue(start), end: localDateTimeValue(end) };
+}
 
 export default function AdminExamBuilderPage() {
   const [testType, setTestType] = useState('aptitude');
@@ -67,6 +74,10 @@ export default function AdminExamBuilderPage() {
   const [parsingManual, setParsingManual] = useState(false);
   const [departmentGroups, setDepartmentGroups] = useState<DepartmentGroupOption[]>([]);
   const [examConfig, setExamConfig] = useState<ElevateXExamConfig>(() => defaultElevateXExamConfig());
+  const [openLinkEnabled, setOpenLinkEnabled] = useState(false);
+  const [openLinkStart, setOpenLinkStart] = useState(() => defaultOpenLinkWindow().start);
+  const [openLinkEnd, setOpenLinkEnd] = useState(() => defaultOpenLinkWindow().end);
+  const [openLinkUrl, setOpenLinkUrl] = useState<string | null>(null);
 
   useEffect(() => {
     void fetch('/api/department-groups', { credentials: 'include' })
@@ -180,16 +191,24 @@ export default function AdminExamBuilderPage() {
     setError(null);
     setSuccess(null);
     setTakeUrl(null);
+    setOpenLinkUrl(null);
 
     if (needsSyllabus && !syllabusTopicIds.length) {
       setError('Select syllabus topics before publishing.');
       return;
     }
-    if (isElevateX && !usesSlotScheduling) {
+    if (isElevateX && openLinkEnabled) {
+      const startsAt = new Date(openLinkStart);
+      const endsAt = new Date(openLinkEnd);
+      if (Number.isNaN(startsAt.getTime()) || Number.isNaN(endsAt.getTime()) || startsAt >= endsAt) {
+        setError('Set an open-link start and end time. The window must be at least 90 minutes.');
+        return;
+      }
+    } else if (isElevateX && !usesSlotScheduling) {
       setError('Enable slot scheduling and upload the student roster for ElevateX.');
       return;
     }
-    if (usesSlotScheduling && !slotsValid) {
+    if (!openLinkEnabled && usesSlotScheduling && !slotsValid) {
       setError(
         isElevateX
           ? (slotValidationError ??
@@ -224,8 +243,11 @@ export default function AdminExamBuilderPage() {
           targetYears,
           durationMinutes: duration,
           goLiveNow: usesSlotScheduling ? false : goLiveNow,
-          usesSlotScheduling: isElevateX || usesSlotScheduling,
-          scheduleSlots: isElevateX || usesSlotScheduling ? scheduleSlots : undefined,
+          usesSlotScheduling: openLinkEnabled ? false : isElevateX || usesSlotScheduling,
+          scheduleSlots: openLinkEnabled ? undefined : isElevateX || usesSlotScheduling ? scheduleSlots : undefined,
+          openLinkEnabled: isElevateX && openLinkEnabled,
+          startTime: openLinkEnabled ? new Date(openLinkStart).toISOString() : undefined,
+          endTime: openLinkEnabled ? new Date(openLinkEnd).toISOString() : undefined,
           questions: questions.length ? questions : undefined,
           technicalFormats: isElevateX ? examConfig.technicalFormats : undefined,
           enabledSections: isElevateX ? examConfig.enabledSections : undefined,
@@ -237,11 +259,13 @@ export default function AdminExamBuilderPage() {
         error?: string;
         message?: string;
         takeUrl?: string;
+        openLinkPath?: string;
       };
       if (!res.ok) throw new Error(json.error ?? 'Publish failed');
 
       setSuccess(json.message ?? 'Exam published.');
       setTakeUrl(json.takeUrl ?? null);
+      setOpenLinkUrl(json.openLinkPath ? `${window.location.origin}${json.openLinkPath}` : null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Publish failed');
     } finally {
@@ -422,6 +446,64 @@ export default function AdminExamBuilderPage() {
         />
 
         {isElevateX ? (
+          <label className="flex items-start gap-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-3">
+            <input
+              type="checkbox"
+              className="mt-1"
+              checked={openLinkEnabled}
+              onChange={(e) => {
+                const on = e.target.checked;
+                setOpenLinkEnabled(on);
+                setOpenLinkUrl(null);
+                if (on) {
+                  const window = defaultOpenLinkWindow();
+                  setOpenLinkStart(window.start);
+                  setOpenLinkEnd(window.end);
+                  setUsesSlotScheduling(false);
+                } else {
+                  setUsesSlotScheduling(true);
+                  if (scheduleSlots.length === 0) setScheduleSlots(emptySlots());
+                }
+              }}
+            />
+            <span>
+              <span className="block text-sm font-semibold text-slate-900">Open link</span>
+              <span className="block text-xs text-slate-600 mt-0.5">
+                Share a link. Students enter name, branch, year, and email, then write 30 MCQs and 6
+                programs. No roster upload.
+              </span>
+            </span>
+          </label>
+        ) : null}
+
+        {isElevateX && openLinkEnabled ? (
+          <div className="grid md:grid-cols-2 gap-4">
+            <div>
+              <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                Open-link start
+              </label>
+              <Input
+                type="datetime-local"
+                className="mt-1"
+                value={openLinkStart}
+                onChange={(e) => setOpenLinkStart(e.target.value)}
+              />
+            </div>
+            <div>
+              <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                Open-link end
+              </label>
+              <Input
+                type="datetime-local"
+                className="mt-1"
+                value={openLinkEnd}
+                onChange={(e) => setOpenLinkEnd(e.target.value)}
+              />
+            </div>
+          </div>
+        ) : null}
+
+        {isElevateX && !openLinkEnabled ? (
           <ElevateXExamConfigSection
             groupDepartmentNames={selectedDepartmentGroup?.departments ?? []}
             groupLabel={selectedDepartmentGroup?.name ?? null}
@@ -429,6 +511,8 @@ export default function AdminExamBuilderPage() {
           />
         ) : null}
 
+        {!openLinkEnabled ? (
+        <>
         <ExamSlotSchedulePanel
           enabled={isElevateX || usesSlotScheduling}
           onEnabledChange={(v) => {
@@ -484,6 +568,13 @@ export default function AdminExamBuilderPage() {
             ) : null}
           </div>
         )}
+        </>
+        ) : (
+          <StatusAlert variant="info">
+            Students open the shared link during this window, enter their details, and start the
+            90-minute paper. No roster is required.
+          </StatusAlert>
+        )}
 
         {questions.length > 0 ? (
           <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-4">
@@ -497,6 +588,10 @@ export default function AdminExamBuilderPage() {
         ) : needsSyllabus ? (
           <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
             Generate the question paper above before publishing.
+          </p>
+        ) : isElevateX && openLinkEnabled ? (
+          <p className="text-sm text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
+            Open-link paper: 30 MCQs and 6 programs, 150 marks, 90 minutes. Publish to get the student link.
           </p>
         ) : isElevateX ? (
           <p className="text-sm text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
@@ -514,29 +609,46 @@ export default function AdminExamBuilderPage() {
               publishing ||
               (isManual && !questions.length) ||
               (needsSyllabus && !questions.length) ||
-              (isElevateX && (!usesSlotScheduling || !slotsValid)) ||
-              (usesSlotScheduling && !slotsValid)
+              (!openLinkEnabled && isElevateX && (!usesSlotScheduling || !slotsValid)) ||
+              (!openLinkEnabled && usesSlotScheduling && !slotsValid)
             }
             onClick={() => void publish()}
             className="bg-[#1e3a5f] hover:bg-[#16304f]"
           >
             {publishing
               ? 'Publishing…'
-              : usesSlotScheduling || isElevateX
-                ? 'Publish with slot schedules'
-                : goLiveNow
-                  ? 'Publish & go live'
-                  : 'Publish exam'}
+              : openLinkEnabled
+                ? 'Publish open link'
+                : usesSlotScheduling || isElevateX
+                  ? 'Publish with slot schedules'
+                  : goLiveNow
+                    ? 'Publish & go live'
+                    : 'Publish exam'}
           </Button>
           {takeUrl ? (
             <Link href={takeUrl}>
               <Button variant="outline">Preview test →</Button>
             </Link>
           ) : null}
+          {openLinkUrl ? (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                void navigator.clipboard.writeText(openLinkUrl);
+                setSuccess('Open link copied.');
+              }}
+            >
+              Copy student link
+            </Button>
+          ) : null}
           <Link href="/admin/exam-schedules">
             <Button variant="ghost">Exam schedules →</Button>
           </Link>
         </div>
+        {openLinkUrl ? (
+          <p className="text-sm font-mono break-all text-slate-800">{openLinkUrl}</p>
+        ) : null}
       </Card>
 
       <Card className="p-6 space-y-4">
