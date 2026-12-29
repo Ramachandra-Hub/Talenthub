@@ -82,9 +82,8 @@ export function StudentLoginIntro({ compact = false }: { compact?: boolean }) {
       <div className="rounded-xl border border-amber-200/80 bg-gradient-to-br from-amber-50/90 to-white px-4 py-3.5">
         <p className="text-xs font-bold uppercase tracking-wide text-amber-900/80">Before you sign in</p>
         <p className="text-sm text-amber-950/90 mt-1.5 leading-relaxed">
-          Enter your roll number exactly as on your ID card, select the correct department and year,
-          and use the password shared by the T&amp;P / examination cell — not your personal email
-          password.
+          Enter your roll number exactly as on your ID card and the examination password issued for
+          your roster. Department, year, and assigned slot are loaded from college records.
         </p>
       </div>
     </div>

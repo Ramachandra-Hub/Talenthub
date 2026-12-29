@@ -162,11 +162,14 @@ export function RosterSheetImportDialog({
 
       const importedCount = [...result.bySlot.values()].reduce((sum, rows) => sum + rows.length, 0);
       const savedCount = nextSlots.reduce((sum, slot) => sum + slot.roster.length, 0);
+      if (importedCount === 0 || savedCount === 0) {
+        throw new Error('No valid student records were imported. Check the roll-number column and try again.');
+      }
       const slotSummary = [...result.bySlot.entries()]
         .map(([slotNumber, rows]) => `Slot ${slotNumber}: ${rows.length}`)
         .join(' · ');
 
-      const message = `Imported ${importedCount}, rejected ${result.skipped}, saved ${savedCount} (${slotSummary})`;
+      const message = `Imported ${importedCount}, rejected ${result.skipped} (${slotSummary}). Save the exam to write these roster credentials to the database.`;
 
       onImport(nextSlots, message);
       if (downloadAfterImport) {

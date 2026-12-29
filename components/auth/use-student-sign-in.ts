@@ -5,8 +5,6 @@ import { useCallback, useState } from 'react';
 type StudentSignInOptions = {
   rollNumber: string;
   password: string;
-  department?: string;
-  year?: string;
   redirectTo?: string;
 };
 
@@ -18,8 +16,6 @@ export function useStudentSignIn() {
     async ({
       rollNumber,
       password,
-      department,
-      year,
       redirectTo = '/home',
     }: StudentSignInOptions) => {
       setError(null);
@@ -36,10 +32,8 @@ export function useStudentSignIn() {
             cache: 'no-store',
             signal: controller.signal,
             body: JSON.stringify({
-              rollNumber: rollNumber.trim(),
+              rollNumber: rollNumber.trim().toUpperCase(),
               password,
-              department,
-              year,
             }),
           });
         } finally {

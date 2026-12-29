@@ -38,7 +38,6 @@ export function buildAuthProviders(): Provider[] {
         rollNumber: { label: 'Roll number', type: 'text' },
         password: { label: 'Password', type: 'password' },
         openJoinProof: { label: 'Open join proof', type: 'text' },
-        year: { label: 'Academic year', type: 'text' },
       },
       async authorize(credentials) {
         await ensureSchemaForAuth();

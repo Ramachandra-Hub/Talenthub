@@ -94,7 +94,7 @@ async function finalizeSlotSchedulesOnPublish(
 
   slots = enrichSlotsWithPasswords(slots);
   const savedRoster = await persistSlotRoster(admin, requestId, slots);
-  if (savedRoster.saved !== savedRoster.imported) {
+  if (savedRoster.saved !== savedRoster.imported || savedRoster.saved === 0) {
     throw new Error(
       `Roster save was incomplete: imported ${savedRoster.imported}, saved ${savedRoster.saved}.`,
     );

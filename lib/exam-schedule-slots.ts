@@ -416,6 +416,9 @@ async function replaceSlotRosterRows(
   }
 
   const imported = rows.length;
+  if (imported === 0) {
+    throw new Error('Roster save failed: zero valid student records were saved.');
+  }
   await prisma.$transaction(async (tx) => {
     await tx.examSlotRosterEntry.deleteMany({
       where: {

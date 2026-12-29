@@ -71,10 +71,17 @@ async function syncExpiredLiveExamSchedulesPrisma(
 /** Student exam portal payload from RDS (Vercel + Prisma trial path). */
 export async function buildStudentPortalFromPrisma(userId: string, email: string | undefined) {
   const profile = await resolveStudentProfilePrisma(userId);
-  const department = profile.branch ?? null;
-  const year = profile.academic_year ?? null;
+  const rosterHit = profile.roll_number
+    ? await prisma.examSlotRosterEntry.findFirst({
+        where: { rollNumber: profile.roll_number.replace(/\s+/g, '').toUpperCase() },
+        orderBy: { createdAt: 'desc' },
+        select: { department: true, year: true },
+      })
+    : null;
+  const department = profile.branch ?? rosterHit?.department ?? '';
+  const year = profile.academic_year ?? rosterHit?.year ?? '';
 
-  if (!department || !year) {
+  if (!department && !year && !profile.roll_number) {
     return {
       payload: buildStudentPortalPayload({
         evaloraLive: [],
@@ -84,7 +91,7 @@ export async function buildStudentPortalFromPrisma(userId: string, email: string
         slotNotices: [],
         department,
         year,
-        message: 'Complete your profile (department and year) to see scheduled examinations.',
+        message: 'Sign in with your roll number to see scheduled examinations.',
       }),
       studentName: profile.full_name ?? email ?? null,
     };

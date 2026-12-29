@@ -60,10 +60,8 @@ export function useCollegeSignUp() {
             headers: { 'Content-Type': 'application/json' },
             credentials: 'include',
             body: JSON.stringify({
-              rollNumber,
+              rollNumber: rollNumber.trim().toUpperCase(),
               password,
-              department: metadata.department,
-              year: metadata.year,
             }),
           });
           const signinJson = (await signinRes.json().catch(() => ({}))) as { error?: string };

@@ -34,7 +34,7 @@ export default async function RoleSelectionPage({ searchParams }: Props) {
           <RoleCard
             href={`/auth/login/student${suffix}`}
             title="Student Login"
-            description="Roll number, password, department and year"
+            description="Roll number and examination password"
             icon={GraduationCap}
           />
           <RoleCard
