@@ -46,7 +46,14 @@ export type CreateExamRequestInput = {
   incrementalSlotPublishing?: boolean;
   /** Slot numbers (1–8) to mark live immediately after publish. */
   goLiveSlotNumbers?: number[];
+  /** Open-link ElevateX: students join with name, branch, year, and email. No roster. */
+  openLinkEnabled?: boolean;
 };
+
+/** Roster ElevateX still needs Slot 1. Open-link exams do not. */
+export function elevateXRequiresStudentRoster(openLinkEnabled?: boolean): boolean {
+  return openLinkEnabled !== true;
+}
 
 export type CreateExamRequestResult = {
   requestId: string;
@@ -62,11 +69,11 @@ export async function createFacultyExamRequestRecord(
 ): Promise<CreateExamRequestResult> {
   const isElevateX = isElevateXBuilderTestType(input.testType);
 
-  if (isElevateX) {
+  if (isElevateX && elevateXRequiresStudentRoster(input.openLinkEnabled)) {
     if (!input.usesSlotScheduling || !input.scheduleSlots?.length) {
       throw new Error('ElevateX requires slot scheduling with Slot 1 date, time, and student roster.');
     }
-  } else if (!input.questions.length) {
+  } else if (!isElevateX && !input.questions.length) {
     throw new Error('Add at least one MCQ question');
   }
   if (!input.targetYears.length) {

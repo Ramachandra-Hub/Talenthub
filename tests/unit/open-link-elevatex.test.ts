@@ -9,6 +9,8 @@ import {
 import { buildOpenLinkScorecard, scoreOpenLinkCoding, scoreOpenLinkMcqs } from '@/lib/placement/open-link-scoring';
 import { normalizePlacementScorecard } from '@/lib/placement/scorecard-payload';
 import { guestRollForEmail, validateOpenLinkGuest } from '@/lib/exams/open-link-guest';
+import { elevateXRequiresStudentRoster } from '@/lib/exam-builder/create-exam-request';
+import { localDateTimeValue } from '@/lib/datetime-local';
 import type { PlacementCandidate } from '@/lib/placement/types';
 
 const candidate: PlacementCandidate = {
@@ -122,5 +124,16 @@ describe('open-link ElevateX paper', () => {
     expect(validateOpenLinkGuest({ fullName: 'A', branch: 'Computer Science Engineering', year: 'III Year', email: 'ada@example.com' })).toBeTruthy();
     expect(guestRollForEmail('Ada@Example.com')).toBe(guestRollForEmail('ada@example.com'));
     expect(guestRollForEmail('ada@example.com')).toMatch(/^OL[0-9A-F]{12}$/);
+  });
+
+  it('lets an open-link ElevateX publish without a student roster', () => {
+    expect(elevateXRequiresStudentRoster(true)).toBe(false);
+    expect(elevateXRequiresStudentRoster(false)).toBe(true);
+    expect(elevateXRequiresStudentRoster()).toBe(true);
+  });
+
+  it('formats local datetime-local values without shifting to UTC', () => {
+    const value = localDateTimeValue(new Date(2026, 11, 29, 15, 7));
+    expect(value).toBe('2026-12-29T15:07');
   });
 });

@@ -121,7 +121,7 @@ export async function publishProExam(
   if (!exam) throw new Error('Exam not found');
   const openLinkEnabledEarly = Boolean(input.openLinkEnabled);
   if (!openLinkEnabledEarly && exam.subjects.length === 0) throw new Error('Add at least one subject before publishing.');
-  if (!input.targetYears.length) throw new Error('Select at least one target year.');
+  if (!openLinkEnabledEarly && !input.targetYears.length) throw new Error('Select at least one target year.');
   if (!openLinkEnabledEarly && !input.primaryDepartment?.trim() && !input.departmentGroupId) {
     throw new Error('Choose a primary department or department group.');
   }
@@ -207,8 +207,9 @@ export async function publishProExam(
 
   const created = await createFacultyExamRequestRecord(admin, {
     creatorUserId: input.creatorUserId,
-    primaryDepartment: input.primaryDepartment.trim(),
+    primaryDepartment: input.primaryDepartment.trim() || DEPARTMENTS[0] || 'Computer Science Engineering',
     departmentGroupId: input.departmentGroupId ?? null,
+    openLinkEnabled,
     extraBranches: openLinkEnabled ? [...DEPARTMENTS] : undefined,
     title: exam.title,
     description: exam.description,
@@ -229,6 +230,10 @@ export async function publishProExam(
   });
 
   let scheduleId = created.scheduleId;
+
+  if (openLinkEnabled && !created.testId) {
+    throw new Error('Open-link exam could not be published.');
+  }
 
   if (created.testId) {
     if (!useElevateX && subjectBlocks.length) {
@@ -266,7 +271,7 @@ export async function publishProExam(
           title: exam.title,
           description: exam.description,
           creatorUserId: input.creatorUserId,
-          targetYears: input.targetYears,
+          targetYears: openLinkEnabled ? [...ACADEMIC_YEARS] : input.targetYears,
           targetDepartments: openLinkEnabled
             ? [...DEPARTMENTS]
             : Array.from(new Set([created.department, ...created.target_branches])),
@@ -282,7 +287,14 @@ export async function publishProExam(
         });
       }
     } catch (err) {
+      if (openLinkEnabled) {
+        throw err instanceof Error ? err : new Error('Open-link schedule could not be opened.');
+      }
       warnings.push(err instanceof Error ? err.message : 'Schedule go-live warning');
+    }
+
+    if (openLinkEnabled && !scheduleId) {
+      throw new Error('Open-link schedule could not be opened.');
     }
 
     if (isElevateXBuilderTestType(testType) && scheduleSlots?.length) {
@@ -314,6 +326,9 @@ export async function publishProExam(
       openLinkEnabled,
       openLinkToken,
       openLinkPassword,
+      ...(openLinkEnabled
+        ? { duration: OPEN_LINK_DURATION_MINUTES, totalMarks: 150, passingMarks: 0 }
+        : {}),
     },
   });
 

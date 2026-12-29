@@ -26,6 +26,7 @@ import {
 } from '@/lib/placement/elevatex-exam-config';
 import type { ElevateXTechnicalFormatsMap } from '@/lib/placement/elevatex-technical-config';
 import { loadCodingBankFromDb } from '@/lib/coding/coding-bank-store';
+import { publishBuilderOpenLinkExam } from '@/lib/exams/publish-builder-open-link';
 
 /** Publishing + roster provision can exceed the default 10s on Vercel. */
 export const maxDuration = 120;
@@ -62,8 +63,41 @@ export async function POST(request: NextRequest) {
   if (!def) return NextResponse.json({ error: 'Invalid test type' }, { status: 400 });
 
   const isElevateX = isElevateXBuilderTestType(testType);
-  const usesSlotScheduling = Boolean(body.usesSlotScheduling);
+  const openLinkEnabled = Boolean(body.openLinkEnabled);
+  const usesSlotScheduling = openLinkEnabled ? false : Boolean(body.usesSlotScheduling);
   const scheduleSlots = usesSlotScheduling ? parseScheduleSlotsJson(body.scheduleSlots) : [];
+
+  if (isElevateX && openLinkEnabled) {
+    const startsAt = new Date(String(body.startTime ?? body.startsAt ?? ''));
+    const endsAt = new Date(String(body.endTime ?? body.endsAt ?? ''));
+    if (Number.isNaN(startsAt.getTime()) || Number.isNaN(endsAt.getTime())) {
+      return NextResponse.json({ error: 'Set the open-link start and end time.' }, { status: 400 });
+    }
+    try {
+      const published = await publishBuilderOpenLinkExam(admin, {
+        creatorUserId: auth.ctx.user.id,
+        title: String(body.title ?? '').trim() || 'Open link examination',
+        description: typeof body.description === 'string' ? body.description : null,
+        primaryDepartment: String(body.department ?? '').trim() || DEPARTMENTS[0],
+        startsAt,
+        endsAt,
+      });
+      return NextResponse.json({
+        requestId: published.requestId,
+        testId: published.testId,
+        scheduleId: published.scheduleId,
+        examId: published.examId,
+        openLinkPath: published.openLinkPath,
+        message: published.openLinkPath
+          ? 'Open link published. Share it with students. They enter name, branch, year, and email, then start the paper.'
+          : 'Open link exam was saved, but the join link was not created.',
+        warnings: published.warnings,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Publish failed';
+      return NextResponse.json({ error: message }, { status: 400 });
+    }
+  }
 
   if (isElevateX && !usesSlotScheduling) {
     return NextResponse.json(

@@ -66,14 +66,18 @@ export async function PUT(request: NextRequest, context: Params) {
         },
       }),
       prisma.examSubject.deleteMany({ where: { examId: id } }),
-      prisma.examSubject.createMany({
-        data: mappings.map((row) => ({
-          examId: id,
-          subjectId: row.subjectId,
-          assessmentFormat: row.assessmentFormat,
-          rubricConfig: row.rubricConfig ?? undefined,
-        })),
-      }),
+      ...(mappings.length
+        ? [
+            prisma.examSubject.createMany({
+              data: mappings.map((row) => ({
+                examId: id,
+                subjectId: row.subjectId,
+                assessmentFormat: row.assessmentFormat,
+                rubricConfig: row.rubricConfig ?? undefined,
+              })),
+            }),
+          ]
+        : []),
     ]);
     return NextResponse.json({ ok: true });
   } catch (err) {
