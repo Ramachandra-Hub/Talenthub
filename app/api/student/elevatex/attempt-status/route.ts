@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { auth } from '@/auth';
+import { requireAuth } from '@/lib/server-auth';
 import {
   findCompletedElevateXAttempt,
   normalizeRollNumber,
@@ -8,25 +8,25 @@ import { fetchElevateXExamConfigForDepartment } from '@/lib/elevatex-admin';
 import { getDbService } from '@/lib/db/get-db-service';
 import { placementDepartmentIdFromBranch } from '@/lib/placement/student-candidate';
 import { resolveStudentProfilePrisma } from '@/lib/db/test-attempts-prisma';
-import { isElevateXExamWindowOpenPrisma } from '@/lib/elevatex/exam-window';
+import { assignedElevateXWindow } from '@/lib/elevatex/assigned-window';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
   try {
-    const session = await auth();
-    if (!session?.user?.id) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-
+    const access = await requireAuth(['student'], request);
+    if ('response' in access) return access.response;
+    const userId = access.ctx.user.id;
     const url = new URL(request.url);
-    const rollParam = url.searchParams.get('rollNumber')?.trim() ?? '';
-    const examNameParam = url.searchParams.get('examName')?.trim() ?? '';
-    let rollNumber = rollParam ? normalizeRollNumber(rollParam) : '';
-
-    const profile = await resolveStudentProfilePrisma(session.user.id);
-    if (!rollNumber) {
-      rollNumber = profile.roll_number ? normalizeRollNumber(profile.roll_number) : '';
+    const scheduleId = url.searchParams.get('scheduleId') ?? '';
+    const profile = await resolveStudentProfilePrisma(userId);
+    const rollNumber = normalizeRollNumber(profile.roll_number ?? '');
+    const requestedRoll = normalizeRollNumber(url.searchParams.get('rollNumber') ?? '');
+    if (!rollNumber || (requestedRoll && requestedRoll !== rollNumber) ||
+        !(await assignedElevateXWindow(scheduleId, rollNumber))) {
+      return NextResponse.json({ completed: false, examWindowOpen: false }, {
+        headers: { 'Cache-Control': 'private, no-store' },
+      });
     }
 
     const departmentId = placementDepartmentIdFromBranch(profile.branch);
@@ -39,16 +39,16 @@ export async function GET(request: Request) {
       examConfig = await fetchElevateXExamConfigForDepartment(admin, departmentId);
     }
 
-    const examWindowOpen = await isElevateXExamWindowOpenPrisma();
+
 
     const prior = await findCompletedElevateXAttempt({
-      userId: session.user.id,
+      userId,
       rollNumber: rollNumber || undefined,
-      examName: examNameParam || undefined,
+
     });
 
     const payload = {
-      examWindowOpen,
+      examWindowOpen: true,
       departmentId,
       technicalFormat: examConfig?.technicalFormat,
       enabledSections: examConfig?.enabledSections,

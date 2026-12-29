@@ -72,7 +72,9 @@ function fromFaculty(exam: StudentExamSchedule, department?: string | null): Por
     notice: exam.notice,
     starts_at: exam.starts_at,
     ends_at: exam.ends_at,
-    href: exam.take_url,
+    href: exam.take_url === '/placement/assessment'
+      ? '/placement/assessment?scheduleId=' + encodeURIComponent(exam.id)
+      : exam.take_url,
     icon: '🏫',
     badge: exam.duration_minutes ? `${exam.duration_minutes} min` : undefined,
     duration_minutes: exam.duration_minutes,

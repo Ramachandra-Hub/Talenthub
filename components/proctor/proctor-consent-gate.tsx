@@ -7,6 +7,7 @@ import { installPlayAbortGuard, safeVideoPlay, clearVideoStream } from '@/lib/me
 
 type Props = {
   onReady: () => void;
+  startWhenReady?: boolean;
   onCancel: () => void;
 };
 
@@ -16,7 +17,7 @@ function releasePreview(video: HTMLVideoElement | null) {
   clearVideoStream(video);
 }
 
-export function ProctorConsentGate({ onReady, onCancel }: Props) {
+export function ProctorConsentGate({ onReady, onCancel, startWhenReady = false }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [mediaOk, setMediaOk] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -27,8 +28,9 @@ export function ProctorConsentGate({ onReady, onCancel }: Props) {
   }, []);
 
   useEffect(() => {
+    const preview = videoRef.current;
     return () => {
-      releasePreview(videoRef.current);
+      releasePreview(preview);
     };
   }, []);
 
@@ -46,12 +48,25 @@ export function ProctorConsentGate({ onReady, onCancel }: Props) {
         audio: true,
       });
       const video = videoRef.current;
-      if (video) {
-        video.srcObject = stream;
-        await safeVideoPlay(video);
+      if (!video) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
+      }
+      video.srcObject = stream;
+      if (!(await safeVideoPlay(video)) || videoRef.current !== video ||
+          !stream.getVideoTracks().some(t => t.readyState === 'live') ||
+          !stream.getAudioTracks().some(t => t.readyState === 'live')) {
+        releasePreview(video);
+        throw Error('Media unavailable');
+      }
+      if (startWhenReady) {
+        releasePreview(video);
+        onReady();
+        return;
       }
       setMediaOk(true);
     } catch {
+      releasePreview(videoRef.current);
       setError('Allow camera and microphone access to continue. Proctored exams require both.');
     } finally {
       setLoading(false);
@@ -95,7 +110,7 @@ export function ProctorConsentGate({ onReady, onCancel }: Props) {
       <div className="flex flex-wrap gap-2">
         {!mediaOk ? (
           <Button type="button" onClick={() => void enableMedia()} disabled={loading}>
-            {loading ? 'Enabling camera and microphone…' : 'Enable camera and microphone'}
+            {loading ? 'Enabling camera and microphone…' : startWhenReady ? 'Enable camera and microphone and start exam' : 'Enable camera and microphone'}
           </Button>
         ) : (
           <Button type="button" onClick={handleStart}>

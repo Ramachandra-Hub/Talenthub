@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
@@ -15,7 +15,7 @@ import {
   PLACEMENT_TOTAL_SEC,
   defaultTechnicalFormatForDepartment,
 } from '@/lib/placement/config';
-import type { PlacementSectionId, PlacementTechnicalFormat } from '@/lib/placement/types';
+import type { PlacementTechnicalFormat } from '@/lib/placement/types';
 import { formatScorePercentLabel } from '@/lib/format-score';
 import {
   buildElevateXCandidateFromStudent,
@@ -28,6 +28,7 @@ import {
   buildPlacementSession,
   clearPlacementDrafts,
   getPlacementCompletedAttemptId,
+  loadCandidateDraft, loadSession, loadPlacementProctorSessionId,
   saveCandidateDraft,
   savePlacementProctorSessionId,
   saveSession,
@@ -43,10 +44,9 @@ export default function PlacementAssessmentStartPage() {
     score?: number;
     completedAt?: string | null;
   } | null>(null);
-  const [showProctorGate, setShowProctorGate] = useState(false);
+  const launching = useRef(false);
   const [authUserId, setAuthUserId] = useState<string | null>(null);
   const [technicalFormat, setTechnicalFormat] = useState<PlacementTechnicalFormat>('mcq');
-  const [enabledSections, setEnabledSections] = useState<PlacementSectionId[]>([]);
   const [examDurationSec, setExamDurationSec] = useState(PLACEMENT_TOTAL_SEC);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [examWindowOpen, setExamWindowOpen] = useState<boolean | null>(null);
@@ -56,11 +56,12 @@ export default function PlacementAssessmentStartPage() {
   );
 
   const loadStudent = useCallback(async () => {
+    setLoading(true);
     setLoadError(null);
     try {
       const clientUser = await getClientUser();
       if (!clientUser?.id) {
-        router.replace('/auth/login/student?redirect=/placement/assessment');
+        router.replace('/auth/login/student?redirect=/exams');
         return;
       }
       setAuthUserId(clientUser.id);
@@ -69,7 +70,8 @@ export default function PlacementAssessmentStartPage() {
       let full_name: string | null = null;
       let college: string | null = null;
 
-      const profileRes = await fetch('/api/student/profile', { credentials: 'include' });
+      const profileRes = await fetch('/api/student/profile', { credentials: 'include', signal: AbortSignal.timeout(15000) });
+      if (!profileRes.ok) throw Error('Could not verify your student profile.');
       if (profileRes.ok) {
         const json = (await profileRes.json()) as {
           profile?: { full_name?: string | null; branch?: string | null; college?: string | null };
@@ -84,6 +86,7 @@ export default function PlacementAssessmentStartPage() {
         (clientUser.user_metadata ?? {}) as Record<string, unknown>,
         { full_name, branch, college },
       );
+      if (!studentProfile.hallTicket.trim()) throw Error('Missing student roll number.');
       setProfile(studentProfile);
 
       const localCompletedId = getPlacementCompletedAttemptId(studentProfile.hallTicket);
@@ -99,7 +102,6 @@ export default function PlacementAssessmentStartPage() {
         status.technicalFormat ??
         defaultTechnicalFormatForDepartment(studentProfile.departmentId);
       setTechnicalFormat(fmt);
-      if (status.enabledSections?.length) setEnabledSections(status.enabledSections);
       if (status.examDurationSec) setExamDurationSec(status.examDurationSec);
       const completedAttemptId =
         status.completed && status.attemptId
@@ -112,8 +114,6 @@ export default function PlacementAssessmentStartPage() {
           score: status.score,
           completedAt: status.completedAt,
         });
-        clearPlacementDrafts(studentProfile.hallTicket);
-      } else {
         clearPlacementDrafts(studentProfile.hallTicket);
       }
     } catch (err) {
@@ -132,56 +132,46 @@ export default function PlacementAssessmentStartPage() {
     void loadStudent();
   }, [loadStudent]);
 
-  const continueToExam = async () => {
-    if (!profile) return;
-    clearPlacementDrafts(profile.hallTicket);
-    const status = await fetchElevateXAttemptStatus(profile.hallTicket);
-    const fmt =
-      status.technicalFormat ??
-      technicalFormat ??
-      defaultTechnicalFormatForDepartment(profile.departmentId);
-    const candidate = buildElevateXCandidateFromStudent(profile, {
-      technicalFormat: fmt,
-      enabledSections: status.enabledSections,
-      examTotalMarks: status.examTotalMarks,
-      examDurationSec: status.examDurationSec,
-      programmingDefaultLanguage: 'c',
-    });
-    const session = buildPlacementSession(candidate, {
-      enabledSections: status.enabledSections,
-      examDurationSec: status.examDurationSec,
-      programmingProblems: status.programmingProblems ?? [],
-    });
-    saveCandidateDraft(candidate);
-    saveSession(session);
-    router.push('/placement/take');
-  };
-
-  const requireProctorThen = () => {
-    setShowProctorGate(true);
-  };
-
-  const beginExamAfterProctor = () => {
-    if (!profile) return;
+  const beginExamAfterProctor = async () => {
+    if (!profile || !authUserId || priorAttempt || launching.current) return;
+    launching.current = true;
     setStarting(true);
-    const proctorId = createProctorSessionId(getElevateXTestId(), authUserId ?? undefined);
-    savePlacementProctorSessionId(proctorId);
-    setShowProctorGate(false);
-    void continueToExam();
-  };
-
-  const handleStart = () => {
-    if (!profile || starting || priorAttempt) return;
-
-    if (examWindowOpen === false) {
-      setLoadError(
-        'ElevateX is not live right now. Check your dashboard for the official start time.',
-      );
-      return;
+    try {
+      const status = await fetchElevateXAttemptStatus(profile.hallTicket);
+      if (status.statusError || status.examWindowOpen !== true || status.completed !== false)
+        throw Error('Check your slot, submission status and network before retrying.');
+      const scheduleId = new URLSearchParams(window.location.search).get('scheduleId');
+      if (!scheduleId) throw Error('Reopen this exam from your assigned examinations.');
+      const proctorId = createProctorSessionId(getElevateXTestId(), authUserId);
+      const fmt =
+        status.technicalFormat ??
+        technicalFormat ??
+        defaultTechnicalFormatForDepartment(profile.departmentId);
+      const candidate = buildElevateXCandidateFromStudent(profile, {
+        technicalFormat: fmt,
+        enabledSections: status.enabledSections,
+        examTotalMarks: status.examTotalMarks,
+        examDurationSec: status.examDurationSec,
+        programmingDefaultLanguage: status.programmingDefaultLanguage ?? 'c',
+      });
+      candidate.scheduleId = scheduleId;
+      const session = buildPlacementSession(candidate, {
+        enabledSections: status.enabledSections,
+        examDurationSec: status.examDurationSec,
+        programmingProblems: status.programmingProblems ?? [],
+      });
+      saveCandidateDraft(candidate);
+      saveSession(session);
+      savePlacementProctorSessionId(proctorId);
+      if (loadSession()?.candidate.seed !== candidate.seed ||
+          loadCandidateDraft()?.seed !== candidate.seed || loadPlacementProctorSessionId() !== proctorId)
+        throw Error('Allow browser storage and try again.');
+      window.location.replace('/placement/take?scheduleId=' + encodeURIComponent(scheduleId));
+    } catch (err) {
+      launching.current = false;
+      setStarting(false);
+      setLoadError(err instanceof Error ? err.message : 'Could not open the exam. Retry.');
     }
-
-    clearPlacementDrafts(profile.hallTicket);
-    requireProctorThen();
   };
 
   if (loading) {
@@ -192,7 +182,7 @@ export default function PlacementAssessmentStartPage() {
     );
   }
 
-  if (!profile) {
+  if (!profile || loadError) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-slate-50 px-4">
         <p className="text-slate-700 text-center max-w-md">
@@ -210,14 +200,24 @@ export default function PlacementAssessmentStartPage() {
     );
   }
 
+  if (!priorAttempt) {
+    return <main className="max-w-lg mx-auto my-8 p-5">
+      <h1 className="text-xl font-bold mb-4">ElevateX · {profile.hallTicket}</h1>
+      {examWindowOpen !== true ? <p role="alert">This slot is closed or is not assigned to you.</p>
+        : starting ? <p role="status">Opening your exam…</p>
+        : <ProctorConsentGate startWhenReady onReady={beginExamAfterProctor} onCancel={() => router.replace('/exams')} />}
+      {!starting && <Link href="/exams">Back to examinations</Link>}
+    </main>;
+  }
+
   return (
     <div className="min-h-screen bg-gradient-to-b from-slate-50 to-white">
       <div className="relative overflow-hidden bg-gradient-to-br from-fuchsia-500 via-purple-600 to-indigo-600 text-white">
         <div className="absolute -top-24 -right-20 h-72 w-72 rounded-full bg-pink-400/40 blur-3xl" aria-hidden />
         <div className="absolute -bottom-24 -left-10 h-72 w-72 rounded-full bg-cyan-300/30 blur-3xl" aria-hidden />
         <div className="relative max-w-5xl mx-auto px-4 py-8">
-          <Link href="/placement" className="text-sm text-white/80 hover:text-white mb-4 inline-block">
-            ← Back to ElevateX hub
+          <Link href="/exams" className="text-sm text-white/80 hover:text-white mb-4 inline-block">
+            ← Back to examinations
           </Link>
           <div className="flex items-center gap-5">
             <div className="w-16 h-16 rounded-2xl bg-white/15 backdrop-blur ring-1 ring-white/30 flex items-center justify-center text-3xl shadow-lg shrink-0">
@@ -261,19 +261,6 @@ export default function PlacementAssessmentStartPage() {
 
           <ElevateXLiveInfo className="mb-6" showExamInstructions />
 
-          {showProctorGate ? (
-            <div className="rounded-lg border border-slate-200 bg-white p-4 mb-6">
-              <p className="text-sm font-semibold text-slate-900 mb-3">Enable proctoring to continue</p>
-              <ProctorConsentGate
-                onReady={beginExamAfterProctor}
-                onCancel={() => {
-                  setShowProctorGate(false);
-                  setStarting(false);
-                }}
-              />
-            </div>
-          ) : null}
-
           {priorAttempt ? (
             <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 mb-6 text-sm text-emerald-950">
               <p className="font-semibold">You have already submitted ElevateX</p>
@@ -294,32 +281,7 @@ export default function PlacementAssessmentStartPage() {
                 </Button>
               </div>
             </div>
-          ) : (
-            <>
-              {examWindowOpen === false ? (
-                <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 mb-6 text-sm text-amber-950">
-                  <p className="font-semibold">ElevateX is not live right now</p>
-                  <p className="mt-1">
-                    The official examination window has not started or has ended. Check your dashboard
-                    for the scheduled start time from the examination cell.
-                  </p>
-                </div>
-              ) : null}
-            <div className="flex flex-wrap items-center gap-3">
-              <Button
-                size="lg"
-                disabled={starting || examWindowOpen === false}
-                onClick={handleStart}
-                className="bg-[#1e3a5f] hover:bg-[#16304f]"
-              >
-                {starting ? 'Starting…' : 'Start ElevateX exam'}
-              </Button>
-              <Button variant="ghost" asChild>
-                <Link href="/exams">Back to examinations</Link>
-              </Button>
-            </div>
-            </>
-          )}
+          ) : null}
         </Card>
 
         <Card className="md:col-span-2 p-6 sm:p-8 shadow-sm border-slate-200 bg-slate-50">

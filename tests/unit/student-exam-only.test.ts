@@ -16,6 +16,15 @@ describe('student exam-only portal', () => {
     expect(isStudentExamOnlyBlockedPath('/dashboard')).toBe(true);
   });
 
+  it('allows the ElevateX paper and result while blocking the hub', () => {
+    for (const path of ['/placement/assessment', '/placement/take', '/placement/result/attempt-1']) {
+      expect(isStudentExamOnlyBlockedPath(path)).toBe(false);
+    }
+    for (const path of ['/placement', '/placement/practice', '/placement/take/other']) {
+      expect(isStudentExamOnlyBlockedPath(path)).toBe(true);
+    }
+  });
+
   it('keeps the assigned examination flow available', () => {
     expect(isStudentExamOnlyBlockedPath('/exams')).toBe(false);
     expect(isStudentExamOnlyBlockedPath('/tests/take/exam-1')).toBe(false);
