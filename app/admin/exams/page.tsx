@@ -416,7 +416,7 @@ export default function AdminExamsPage() {
 
   const validate = (): string | null => {
     if (!form.title.trim()) return 'Exam title is required.';
-    if (!selectedIds.length) return 'Select at least one subject.';
+    if (!selectedIds.length && !openLinkEnabled) return 'Select at least one subject.';
     for (const id of selectedIds) {
       const subject = subjects.find((s) => s.id === id);
       if (!subject) continue;
@@ -452,6 +452,7 @@ export default function AdminExamsPage() {
           rubric_config: subjectRubrics[subjectId] ?? null,
         })),
         subjectRubrics,
+        openLinkEnabled,
         start_time: new Date(form.start_time).toISOString(),
         end_time: new Date(form.end_time).toISOString(),
       };
@@ -895,14 +896,17 @@ export default function AdminExamsPage() {
                 checked={openLinkEnabled}
                 onChange={(e) => {
                   setOpenLinkEnabled(e.target.checked);
-                  if (e.target.checked) setUsesSlotScheduling(false);
+                  if (e.target.checked) {
+                    setUsesSlotScheduling(false);
+                    setForm((prev) => ({ ...prev, duration: Math.max(prev.duration, 90) }));
+                  }
                 }}
               />
               <span>
                 <span className="block text-sm font-semibold text-slate-900">Open link</span>
                 <span className="block text-xs text-slate-600 mt-0.5">
-                  Anyone with the link can join using roll number, the default password, branch, and
-                  year. Joins are saved to an Excel file you can download. No roster upload needed.
+                  Anyone with the link enters name, branch, year, and email, then writes the ElevateX paper:
+                  50 MCQs and 5 coding problems. Joins are saved to an Excel file. No roster upload needed.
                 </span>
               </span>
             </label>
@@ -921,7 +925,9 @@ export default function AdminExamsPage() {
                   <p className="text-xs text-slate-700">
                     Default password: <strong>{openLinkPassword}</strong>
                   </p>
-                ) : null}
+                ) : (
+                  <p className="text-xs text-slate-700">Students start with name, branch, year, and email. No shared password.</p>
+                )}
                 <div className="flex flex-wrap gap-2">
                   <Button
                     type="button"

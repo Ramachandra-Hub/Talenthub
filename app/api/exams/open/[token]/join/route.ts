@@ -18,6 +18,10 @@ export async function POST(request: NextRequest, context: Params) {
   let body: {
     rollNumber?: string;
     password?: string;
+    fullName?: string;
+    email?: string;
+    branch?: string;
+    year?: string;
   };
   try {
     body = (await request.json()) as typeof body;
@@ -25,7 +29,7 @@ export async function POST(request: NextRequest, context: Params) {
     return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
   }
 
-  const idDenied = guardLoginAttempt(request, 'student', body.rollNumber);
+  const idDenied = guardLoginAttempt(request, 'student', body.rollNumber || body.email);
   if (idDenied) return idDenied;
 
   try {
@@ -33,6 +37,10 @@ export async function POST(request: NextRequest, context: Params) {
       token,
       rollNumber: body.rollNumber ?? '',
       password: body.password ?? '',
+      fullName: body.fullName,
+      email: body.email,
+      branch: body.branch,
+      year: body.year,
     });
 
     const openJoinProof = createOpenJoinProof(joined.userId);

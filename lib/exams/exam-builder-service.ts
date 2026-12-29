@@ -61,7 +61,7 @@ export function validateExamInput(body: Record<string, unknown>): string | null 
   const title = String(body.title ?? '').trim();
   if (!title) return 'Exam title is required.';
   const selections = parseSubjectSelections(body);
-  if (selections.length === 0) return 'Select at least one subject.';
+  if (selections.length === 0 && body.openLinkEnabled !== true) return 'Select at least one subject.';
   const duration = Number(body.duration ?? 0);
   const totalMarks = Number(body.total_marks ?? 0);
   const passingMarks = Number(body.passing_marks ?? 0);

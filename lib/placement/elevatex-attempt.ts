@@ -28,6 +28,8 @@ export type ElevateXAttemptStatus = {
   programmingDefaultLanguage?: 'c' | 'python';
   programmingProblemCount?: number;
   programmingProblems?: ProgrammingProblem[];
+  mcqQuestions?: import('@/lib/types').Question[];
+  openLinkPaper?: boolean;
   departmentId?: string;
 };
 
@@ -158,6 +160,7 @@ export function sessionFromStatus(status: ElevateXAttemptStatus): PlacementSessi
         ...draft,
         submitted: false,
         programmingProblemBank: problems.length ? problems : draft.programmingProblemBank,
+        fixedMcqs: status.mcqQuestions?.length ? status.mcqQuestions : draft.fixedMcqs,
         activeSectionIds: status.enabledSections?.length ? status.enabledSections : draft.activeSectionIds,
         candidate: {
           ...draft.candidate,
@@ -187,6 +190,8 @@ export function sessionFromStatus(status: ElevateXAttemptStatus): PlacementSessi
       enabledSections: status.enabledSections,
       examDurationSec: status.examDurationSec,
       programmingProblems: problems,
+      fixedMcqs: status.mcqQuestions,
+      programmingCount: problems.length || undefined,
     }),
   );
 }

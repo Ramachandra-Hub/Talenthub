@@ -22,6 +22,8 @@ export type BuildPlacementSessionOptions = {
   enabledSections?: PlacementSectionId[];
   examDurationSec?: number;
   programmingProblems?: ProgrammingProblem[];
+  fixedMcqs?: import('@/lib/types').Question[];
+  programmingCount?: number;
 };
 
 function resolveActiveSectionIds(candidate: PlacementCandidate): PlacementSectionId[] {
@@ -134,6 +136,8 @@ export function repairPlacementSession(session: PlacementSession): PlacementSess
     technicalFormat: format,
     enabledSections: activeSectionIds,
     programmingProblems: session.programmingProblemBank ?? [],
+    fixedMcqs: session.fixedMcqs,
+    programmingCount: session.fixedMcqs?.length ? session.programmingProblemBank?.length : undefined,
   });
   const sectionStates = { ...session.sectionStates };
   let changed = false;
@@ -293,6 +297,8 @@ export function buildPlacementSession(
     technicalFormat: format,
     enabledSections: activeSectionIds,
     programmingProblems: programmingBank,
+    fixedMcqs: options.fixedMcqs,
+    programmingCount: options.programmingCount,
   });
   const sectionStates: Partial<Record<PlacementSectionId, PlacementSectionState>> = {};
 
@@ -311,6 +317,7 @@ export function buildPlacementSession(
     },
     activeSectionIds,
     programmingProblemBank: programmingBank.length ? programmingBank : undefined,
+    fixedMcqs: options.fixedMcqs?.length ? options.fixedMcqs : undefined,
     sectionStates,
     currentSectionIndex: 0,
     sectionTimeLeftSec: 0,

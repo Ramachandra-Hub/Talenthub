@@ -185,6 +185,8 @@ export function buildPlacementQuestions(input: {
   technicalFormat: PlacementTechnicalFormat;
   enabledSections?: PlacementSectionId[];
   programmingProblems?: ProgrammingProblem[];
+  fixedMcqs?: Question[];
+  programmingCount?: number;
 }): {
   technicalMcq: Question[];
   technicalCoding: ProgrammingProblem[];
@@ -240,14 +242,17 @@ export function buildPlacementQuestions(input: {
         )
       : [];
   const technicalMcq =
-    (buildAll || enabled.has('technical')) && mcqCount > 0
-      ? buildTechnicalMcq(seed, departmentId, mcqCount, globalSeen)
-      : [];
+    input.fixedMcqs?.length
+      ? input.fixedMcqs
+      : (buildAll || enabled.has('technical')) && mcqCount > 0
+        ? buildTechnicalMcq(seed, departmentId, mcqCount, globalSeen)
+        : [];
   const technicalCoding =
     (buildAll || enabled.has('technical')) && codingCount > 0
       ? buildTechnicalCodingProblems(seed, departmentId)
       : [];
-  const programmingCount = getPlacementSection('programming').questionCount ?? PROGRAMMING_SECTION_PROBLEM_COUNT;
+  const programmingCount =
+    input.programmingCount ?? getPlacementSection('programming').questionCount ?? PROGRAMMING_SECTION_PROBLEM_COUNT;
   const programming =
     enabled.has('programming') && input.programmingProblems?.length
       ? pickProgrammingProblemsForExam(seed, input.programmingProblems, programmingCount)

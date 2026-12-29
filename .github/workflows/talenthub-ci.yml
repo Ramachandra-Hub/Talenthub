@@ -10,6 +10,7 @@ on:
       - fix/student-dashboard-onprem
       - fix/offline-production-fonts
       - fix/roster-only-remote-exam
+      - feat/open-link-elevatex
   pull_request:
     branches:
       - main

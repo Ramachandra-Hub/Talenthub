@@ -23,10 +23,15 @@ export async function GET(request: NextRequest, context: Params) {
   }
 
   const rows = await listOpenLinkEntries(id);
+  const users = await prisma.user.findMany({
+    where: { id: { in: rows.map((row) => row.userId).filter((id): id is string => Boolean(id)) } },
+    select: { id: true, fullName: true },
+  });
+  const nameById = new Map(users.map((user) => [user.id, user.fullName]));
   const buf = openLinkEntriesToXlsxBuffer(
     exam.title,
     resolveOpenLinkPassword(exam.openLinkPassword),
-    rows,
+    rows.map((row) => ({ ...row, fullName: row.userId ? nameById.get(row.userId) : null })),
   );
   const filename = `${exam.title.replace(/[^a-z0-9]+/gi, '-').slice(0, 40) || 'exam'}-open-link.xlsx`;
   return new NextResponse(new Uint8Array(buf), {

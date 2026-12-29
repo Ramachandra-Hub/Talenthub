@@ -15,8 +15,8 @@ export async function GET(_request: NextRequest, context: Params) {
       duration: exam.duration,
       kind: exam.kind,
       yearRestriction: exam.yearRestriction,
-      // Do not expose the shared exam password to unauthenticated callers.
-      requiresPassword: Boolean(exam.defaultPassword),
+      guestJoin: exam.guestJoin,
+      requiresPassword: !exam.guestJoin,
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Could not load exam link';

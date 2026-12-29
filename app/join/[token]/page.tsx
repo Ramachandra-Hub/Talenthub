@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { AuthCard } from '@/components/auth/auth-card';
 import { FormField, portalInputClass } from '@/components/auth/form-field';
-import { COLLEGE } from '@/lib/college-brand';
+import { COLLEGE, ACADEMIC_YEARS, DEPARTMENTS } from '@/lib/college-brand';
 import { validatePassword, validateRollNumber } from '@/lib/college-auth';
 import { StatusAlert } from '@/components/ui/status-alert';
 
@@ -16,10 +16,15 @@ export default function OpenExamJoinPage() {
 
   const [title, setTitle] = useState('Open exam');
   const [duration, setDuration] = useState<number | null>(null);
-  const [kind, setKind] = useState<'exam' | 'dsa_hard_open'>('exam');
+  const [kind, setKind] = useState<'exam' | 'dsa_hard_open' | 'elevatex'>('exam');
+  const [guestJoin, setGuestJoin] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [rollNumber, setRollNumber] = useState('');
   const [password, setPassword] = useState('');
+  const [fullName, setFullName] = useState('');
+  const [email, setEmail] = useState('');
+  const [branch, setBranch] = useState<string>(DEPARTMENTS[0]);
+  const [year, setYear] = useState<string>(ACADEMIC_YEARS[0]);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -32,7 +37,8 @@ export default function OpenExamJoinPage() {
         error?: string;
         title?: string;
         duration?: number;
-        kind?: 'exam' | 'dsa_hard_open';
+        kind?: 'exam' | 'dsa_hard_open' | 'elevatex';
+        guestJoin?: boolean;
       };
       if (cancelled) return;
       if (!res.ok) {
@@ -41,7 +47,8 @@ export default function OpenExamJoinPage() {
       }
       setTitle(json.title ?? 'Open exam');
       setDuration(json.duration ?? null);
-      setKind(json.kind === 'dsa_hard_open' ? 'dsa_hard_open' : 'exam');
+      setKind(json.kind === 'dsa_hard_open' ? 'dsa_hard_open' : json.kind === 'elevatex' ? 'elevatex' : 'exam');
+      setGuestJoin(json.guestJoin !== false && json.kind !== 'dsa_hard_open');
     })().catch(() => {
       if (!cancelled) setLoadError('Could not load this exam link.');
     });
@@ -54,10 +61,15 @@ export default function OpenExamJoinPage() {
     e.preventDefault();
     setError(null);
     const errs: Record<string, string> = {};
-    const rollErr = validateRollNumber(rollNumber);
-    const passErr = validatePassword(password);
-    if (rollErr) errs.rollNumber = rollErr;
-    if (passErr) errs.password = passErr;
+    if (!guestJoin) {
+      const rollErr = validateRollNumber(rollNumber);
+      const passErr = validatePassword(password);
+      if (rollErr) errs.rollNumber = rollErr;
+      if (passErr) errs.password = passErr;
+    } else {
+      if (fullName.trim().length < 2) errs.fullName = 'Enter your full name.';
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) errs.email = 'Enter a valid email address.';
+    }
     setFieldErrors(errs);
     if (Object.keys(errs).length) return;
 
@@ -67,15 +79,13 @@ export default function OpenExamJoinPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({
-          rollNumber: rollNumber.trim().toUpperCase(),
-          password,
-        }),
+        body: JSON.stringify(
+          guestJoin
+            ? { fullName: fullName.trim(), email: email.trim(), branch, year }
+            : { rollNumber: rollNumber.trim().toUpperCase(), password },
+        ),
       });
-      const json = (await res.json().catch(() => ({}))) as {
-        error?: string;
-        takeUrl?: string;
-      };
+      const json = (await res.json().catch(() => ({}))) as { error?: string; takeUrl?: string };
       if (!res.ok) throw new Error(json.error ?? 'Could not join the exam.');
       window.location.assign(json.takeUrl && json.takeUrl.startsWith('/') ? json.takeUrl : '/exams');
     } catch (err) {
@@ -98,67 +108,62 @@ export default function OpenExamJoinPage() {
       <div className="relative z-10 mx-auto w-full max-w-lg">
         <AuthCard
           title={title}
-          description={
-            kind === 'dsa_hard_open'
-              ? `${COLLEGE.rce} hard coding open link. Sign in with your roll number and examination password.`
-              : `${COLLEGE.rce} open exam link. Sign in with your roll number and examination password.`
-          }
+          description={`${COLLEGE.rce} open exam link. Enter your details to start.`}
         >
           <form onSubmit={onSubmit} className="space-y-5">
-            {duration ? (
-              <p className="text-sm text-slate-600">Duration: {duration} minutes</p>
+            {duration ? <p className="text-sm text-slate-600">Duration: {duration} minutes</p> : null}
+            {guestJoin ? (
+              <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700">
+                50 multiple-choice questions from basic to advanced, then 5 coding problems. Choose C, Python, Java, or JavaScript. Your individual report is shown after you submit.
+              </p>
             ) : null}
             {kind === 'dsa_hard_open' ? (
               <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-                Hard coding exam · 5 Java/Python problems from the campus coding bank · IV Year
-                (4th year) only.
+                Hard coding exam · IV Year (4th year) only. Sign in with your roll number and examination password.
               </p>
             ) : null}
             {error ? <StatusAlert variant="error">{error}</StatusAlert> : null}
 
-            <FormField
-              id="rollNumber"
-              label="Roll number / registration number"
-              error={fieldErrors.rollNumber}
-            >
-              <Input
-                id="rollNumber"
-                value={rollNumber}
-                onChange={(e) => setRollNumber(e.target.value)}
-                placeholder="e.g. 21CS001"
-                className={portalInputClass}
-                autoComplete="username"
-                required
-              />
-            </FormField>
-
-            <FormField
-              id="password"
-              label="Examination password"
-              hint="Use the password issued with your exam roster."
-              error={fieldErrors.password}
-            >
-              <Input
-                id="password"
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className={portalInputClass}
-                autoComplete="current-password"
-                required
-              />
-            </FormField>
+            {guestJoin ? (
+              <>
+                <FormField id="fullName" label="Full name" error={fieldErrors.fullName}>
+                  <Input id="fullName" value={fullName} onChange={(e) => setFullName(e.target.value)} className={portalInputClass} required />
+                </FormField>
+                <FormField id="email" label="Email" error={fieldErrors.email}>
+                  <Input id="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} className={portalInputClass} required />
+                </FormField>
+                <FormField id="branch" label="Branch">
+                  <select id="branch" value={branch} onChange={(e) => setBranch(e.target.value)} className={portalInputClass}>
+                    {DEPARTMENTS.map((item) => (
+                      <option key={item} value={item}>{item}</option>
+                    ))}
+                  </select>
+                </FormField>
+                <FormField id="year" label="Year">
+                  <select id="year" value={year} onChange={(e) => setYear(e.target.value)} className={portalInputClass}>
+                    {ACADEMIC_YEARS.map((item) => (
+                      <option key={item} value={item}>{item}</option>
+                    ))}
+                  </select>
+                </FormField>
+              </>
+            ) : (
+              <>
+                <FormField id="rollNumber" label="Roll number / registration number" error={fieldErrors.rollNumber}>
+                  <Input id="rollNumber" value={rollNumber} onChange={(e) => setRollNumber(e.target.value)} className={portalInputClass} required />
+                </FormField>
+                <FormField id="password" label="Examination password" error={fieldErrors.password}>
+                  <Input id="password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} className={portalInputClass} required />
+                </FormField>
+              </>
+            )}
 
             <Button
               type="submit"
               disabled={loading}
               className="w-full h-12 text-base font-semibold rounded-xl bg-gradient-to-r from-[#1e3a5f] to-[#16304f] text-white"
             >
-              {loading
-                ? 'Joining exam…'
-                : kind === 'dsa_hard_open'
-                  ? 'Open coding lab →'
-                  : 'Open exam →'}
+              {loading ? 'Starting…' : 'Start exam →'}
             </Button>
           </form>
         </AuthCard>

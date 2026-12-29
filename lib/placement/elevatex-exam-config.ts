@@ -1,3 +1,4 @@
+import type { Question } from '@/lib/types';
 import type { ProgrammingProblem } from '@/lib/coding/sample-problems';
 import type { CodingLanguageId } from '@/lib/coding/languages';
 import {
@@ -27,6 +28,11 @@ export type ElevateXExamConfig = {
   enabledSections: PlacementSectionId[];
   programmingProblems: ProgrammingProblem[];
   programmingDefaultLanguage: ElevateXProgrammingLanguage;
+  /** Open-link papers freeze the MCQ set and timing for every guest. */
+  paper?: 'open-link';
+  mcqQuestions?: Question[];
+  durationSec?: number;
+  programmingProblemCount?: number;
 };
 
 export function defaultElevateXExamConfig(): ElevateXExamConfig {
@@ -44,6 +50,10 @@ export function serializeElevateXExamConfig(config: ElevateXExamConfig): string 
     enabledSections: config.enabledSections,
     programmingProblems: config.programmingProblems,
     programmingDefaultLanguage: config.programmingDefaultLanguage,
+    paper: config.paper,
+    mcqQuestions: config.mcqQuestions,
+    durationSec: config.durationSec,
+    programmingProblemCount: config.programmingProblemCount,
   })}`;
 }
 
@@ -77,6 +87,11 @@ export function parseElevateXExamConfig(
         : undefined,
       programmingDefaultLanguage:
         parsed.programmingDefaultLanguage === 'python' ? 'python' : 'c',
+      paper: parsed.paper === 'open-link' ? 'open-link' : undefined,
+      mcqQuestions: Array.isArray(parsed.mcqQuestions) ? (parsed.mcqQuestions as Question[]) : undefined,
+      durationSec: typeof parsed.durationSec === 'number' ? parsed.durationSec : undefined,
+      programmingProblemCount:
+        typeof parsed.programmingProblemCount === 'number' ? parsed.programmingProblemCount : undefined,
     });
   } catch {
     return null;
@@ -117,6 +132,10 @@ export function mergeElevateXExamConfig(
     programmingProblems: stored?.programmingProblems ?? [],
     programmingDefaultLanguage:
       stored?.programmingDefaultLanguage === 'python' ? 'python' : 'c',
+    paper: stored?.paper === 'open-link' ? 'open-link' : undefined,
+    mcqQuestions: stored?.paper === 'open-link' ? stored.mcqQuestions ?? [] : undefined,
+    durationSec: stored?.durationSec,
+    programmingProblemCount: stored?.programmingProblemCount,
   };
 }
 
@@ -211,21 +230,30 @@ export function resolveElevateXExamConfigForStudent(
   examDurationSec: number;
   programmingProblems: ProgrammingProblem[];
   programmingDefaultLanguage: ElevateXProgrammingLanguage;
+  paper?: 'open-link';
+  mcqQuestions: Question[];
+  programmingProblemCount: number;
 } {
   const config = mergeElevateXExamConfig(parseElevateXExamConfig(topic));
   const activeSections = getActivePlacementSections(config.enabledSections);
   const totals = computePlacementExamTotals(activeSections);
+  const openLink = config.paper === 'open-link';
+  const problemCount = openLink
+    ? Math.min(config.programmingProblems.length, config.programmingProblemCount ?? config.programmingProblems.length)
+    : Math.min(config.programmingProblems.length, PROGRAMMING_SECTION_PROBLEM_COUNT);
   return {
-    technicalFormat: resolveTechnicalFormatForDepartment(
-      departmentId,
-      config.technicalFormats,
-    ),
+    technicalFormat: openLink
+      ? 'mcq'
+      : resolveTechnicalFormatForDepartment(departmentId, config.technicalFormats),
     enabledSections: config.enabledSections,
     activeSections,
     examTotalMarks: totals.totalMarks,
-    examDurationSec: totals.totalSec,
-    programmingProblems: config.programmingProblems,
+    examDurationSec: openLink && config.durationSec ? config.durationSec : totals.totalSec,
+    programmingProblems: config.programmingProblems.slice(0, problemCount || config.programmingProblems.length),
     programmingDefaultLanguage: config.programmingDefaultLanguage,
+    paper: config.paper,
+    mcqQuestions: openLink ? config.mcqQuestions ?? [] : [],
+    programmingProblemCount: problemCount,
   };
 }
 

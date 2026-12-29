@@ -144,6 +144,8 @@ export type PlacementSession = {
   activeSectionIds: PlacementSectionId[];
   /** Uploaded programming bank snapshot for this attempt. */
   programmingProblemBank?: ProgrammingProblem[];
+  /** Frozen MCQ paper for an open-link exam. */
+  fixedMcqs?: Question[];
   /** Index in activeSectionIds that is currently active. */
   currentSectionIndex: number;
   /** Section-local time remaining (seconds). */

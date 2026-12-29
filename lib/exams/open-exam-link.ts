@@ -4,6 +4,7 @@ import { studentAuthEmail } from '@/lib/college-auth';
 import { normalizeRoll } from '@/lib/exam-schedule-slots';
 import { hashPassword } from '@/lib/password';
 import { studentTakeUrlForTestId } from '@/lib/exam-builder/elevatex-exam';
+import { isElevateXTestId } from '@/lib/elevatex';
 import { academicYearsMatch } from '@/lib/academic-year-match';
 import * as XLSX from 'xlsx';
 
@@ -28,11 +29,7 @@ export function openJoinPath(token: string): string {
 }
 
 export function resolveOpenLinkPassword(stored: string | null | undefined): string {
-  const value = stored?.trim() ?? '';
-  if (!value) {
-    throw new Error('This open exam has no issued password.');
-  }
-  return value;
+  return stored?.trim() ?? '';
 }
 
 export type OpenExamPublicInfo = {
@@ -40,8 +37,9 @@ export type OpenExamPublicInfo = {
   duration: number;
   defaultPassword: string;
   token: string;
-  kind: 'exam' | 'dsa_hard_open';
+  kind: 'exam' | 'dsa_hard_open' | 'elevatex';
   yearRestriction: 'IV Year' | null;
+  guestJoin: boolean;
 };
 
 export async function getOpenExamByToken(token: string): Promise<OpenExamPublicInfo | null> {
@@ -60,13 +58,37 @@ export async function getOpenExamByToken(token: string): Promise<OpenExamPublicI
   if (!exam?.openLinkEnabled || !exam.publishedTestId) return null;
   if (exam.status === 'ended' || exam.endTime.getTime() <= Date.now()) return null;
   const isDsaHard = isDsaHardOpenPublishedId(exam.publishedTestId);
+  const elevatex = !isDsaHard && isElevateXTestId(exam.publishedTestId);
   return {
     title: exam.title,
     duration: exam.duration,
-    kind: isDsaHard ? 'dsa_hard_open' : 'exam',
+    kind: isDsaHard ? 'dsa_hard_open' : elevatex ? 'elevatex' : 'exam',
     yearRestriction: isDsaHard ? 'IV Year' : null,
+    guestJoin: !isDsaHard,
     defaultPassword: resolveOpenLinkPassword(exam.openLinkPassword),
     token,
+  };
+}
+
+export async function findOpenLinkMembership(userId: string, requestId: string) {
+  const exam = await prisma.exam.findFirst({
+    where: { facultyExamRequestId: requestId, openLinkEnabled: true },
+    select: { id: true },
+  });
+  if (!exam) return null;
+  const entry = await prisma.examOpenLinkEntry.findFirst({
+    where: { examId: exam.id, userId },
+    select: { rollNumber: true, branch: true, year: true },
+  });
+  if (!entry) return null;
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { fullName: true } });
+  return {
+    requestId,
+    scheduleId: null,
+    slotNumber: null,
+    studentName: user?.fullName ?? null,
+    department: entry.branch,
+    year: entry.year,
   };
 }
 
@@ -81,13 +103,118 @@ export type JoinOpenExamResult = {
 
 export async function joinOpenExam(input: {
   token: string;
-  rollNumber: string;
-  password: string;
+  rollNumber?: string;
+  password?: string;
+  fullName?: string;
+  email?: string;
   branch?: string;
   year?: string;
 }): Promise<JoinOpenExamResult> {
-  const rollNumber = normalizeRoll(input.rollNumber);
-  const password = input.password;
+  const examPeek = await prisma.exam.findUnique({
+    where: { openLinkToken: input.token },
+    select: { publishedTestId: true, openLinkEnabled: true },
+  });
+  if (examPeek?.openLinkEnabled && !isDsaHardOpenPublishedId(examPeek.publishedTestId)) {
+    return joinOpenLinkGuest(input);
+  }
+  return joinRosterOpenExam(input);
+}
+
+async function joinOpenLinkGuest(input: {
+  token: string;
+  fullName?: string;
+  email?: string;
+  branch?: string;
+  year?: string;
+}): Promise<JoinOpenExamResult> {
+  const { validateOpenLinkGuest, guestRollForEmail, guestAuthEmail, guestPasswordHashSeed, normalizeGuestEmail } =
+    await import('@/lib/exams/open-link-guest');
+  const details = {
+    fullName: input.fullName ?? '',
+    branch: input.branch ?? '',
+    year: input.year ?? '',
+    email: input.email ?? '',
+  };
+  const invalid = validateOpenLinkGuest(details);
+  if (invalid) throw new Error(invalid);
+
+  const exam = await prisma.exam.findUnique({
+    where: { openLinkToken: input.token },
+    select: {
+      id: true,
+      duration: true,
+      openLinkEnabled: true,
+      publishedTestId: true,
+      facultyExamRequestId: true,
+      status: true,
+      endTime: true,
+      startTime: true,
+    },
+  });
+  if (!exam?.openLinkEnabled || !exam.publishedTestId || !exam.facultyExamRequestId) {
+    throw new Error('This open exam link is not active.');
+  }
+  const now = Date.now();
+  if (exam.status === 'ended' || exam.endTime.getTime() <= now) throw new Error('This open exam has ended.');
+  if (exam.startTime.getTime() > now) throw new Error('This open exam has not started yet.');
+
+  const schedule = await prisma.examSchedule.findFirst({
+    where: { facultyExamRequestId: exam.facultyExamRequestId },
+    orderBy: { createdAt: 'desc' },
+    select: { id: true, status: true, startsAt: true, endsAt: true },
+  });
+  if (!schedule || schedule.status !== 'live') throw new Error('This examination is not open now.');
+
+  const email = normalizeGuestEmail(details.email);
+  const rollNumber = guestRollForEmail(email);
+  const authEmail = guestAuthEmail(rollNumber);
+  const existing = await prisma.user.findFirst({ where: { OR: [{ rollNumber }, { email: authEmail }] } });
+  const passwordHash = existing?.passwordHash || (await hashPassword(guestPasswordHashSeed()));
+  const user = existing
+    ? await prisma.user.update({
+        where: { id: existing.id },
+        data: {
+          fullName: details.fullName.trim(),
+          branch: details.branch,
+          academicYear: details.year,
+          userRole: 'student',
+        },
+      })
+    : await prisma.user.create({
+        data: {
+          email: authEmail,
+          passwordHash,
+          rollNumber,
+          fullName: details.fullName.trim(),
+          branch: details.branch,
+          academicYear: details.year,
+          userRole: 'student',
+        },
+      });
+
+  await prisma.examOpenLinkEntry.upsert({
+    where: { examId_rollNumber: { examId: exam.id, rollNumber } },
+    create: { examId: exam.id, rollNumber, branch: details.branch, year: details.year, userId: user.id },
+    update: { branch: details.branch, year: details.year, userId: user.id },
+  });
+
+  return {
+    takeUrl: `/placement/assessment?scheduleId=${schedule.id}`,
+    rollNumber,
+    userId: user.id,
+    durationMinutes: exam.duration,
+  };
+}
+
+async function joinRosterOpenExam(input: {
+  token: string;
+  rollNumber?: string;
+  password?: string;
+  branch?: string;
+  year?: string;
+}): Promise<JoinOpenExamResult> {
+  const rollNumber = normalizeRoll(input.rollNumber ?? '');
+  const password = input.password ?? '';
 
   if (!rollNumber) throw new Error('Roll number is required.');
 
@@ -248,15 +375,16 @@ export function studentMaySeeOpenLinkExam(
 export function openLinkEntriesToXlsxBuffer(
   examTitle: string,
   defaultPassword: string,
-  rows: { rollNumber: string; branch: string; year: string; createdAt: Date }[],
+  rows: { rollNumber: string; branch: string; year: string; createdAt: Date; fullName?: string | null; email?: string | null }[],
 ): Buffer {
   const sheet = rows.map((row, index) => ({
     '#': index + 1,
+    Name: row.fullName ?? '',
+    Email: row.email ?? '',
     'Roll number': row.rollNumber,
     Branch: row.branch,
     Year: row.year,
     'Joined at': row.createdAt.toISOString(),
-    'Default password': defaultPassword,
     Exam: examTitle,
   }));
   const wb = XLSX.utils.book_new();
@@ -266,11 +394,12 @@ export function openLinkEntriesToXlsxBuffer(
       : [
           {
             '#': '',
+            Name: '',
+            Email: '',
             'Roll number': '',
             Branch: '',
             Year: '',
             'Joined at': '',
-            'Default password': defaultPassword,
             Exam: examTitle,
           },
         ],
