@@ -6,6 +6,7 @@ import {
   OPEN_LINK_DURATION_MINUTES,
   OPEN_LINK_TOTAL_MARKS,
 } from '@/lib/placement/open-link-paper';
+import { normalizeOpenLinkWindow } from '@/lib/exams/open-link-window';
 
 async function uniqueExamTitle(base: string): Promise<string> {
   const title = base.trim() || 'Open link examination';
@@ -26,12 +27,7 @@ export async function publishBuilderOpenLinkExam(
     endsAt: Date;
   },
 ): Promise<PublishProExamResult & { examId: string }> {
-  if (!(input.startsAt.getTime() < input.endsAt.getTime())) {
-    throw new Error('End date-time must be after start date-time.');
-  }
-  if (input.endsAt.getTime() - input.startsAt.getTime() < OPEN_LINK_DURATION_MINUTES * 60_000) {
-    throw new Error('Open-link window must be at least 90 minutes.');
-  }
+  const window = normalizeOpenLinkWindow(input.startsAt, input.endsAt);
 
   const exam = await prisma.exam.create({
     data: {
@@ -40,8 +36,8 @@ export async function publishBuilderOpenLinkExam(
       duration: OPEN_LINK_DURATION_MINUTES,
       totalMarks: OPEN_LINK_TOTAL_MARKS,
       passingMarks: 0,
-      startTime: input.startsAt,
-      endTime: input.endsAt,
+      startTime: window.startsAt,
+      endTime: window.endsAt,
       status: 'draft',
       createdBy: input.creatorUserId,
     },
@@ -57,5 +53,9 @@ export async function publishBuilderOpenLinkExam(
     openLinkEnabled: true,
   });
 
-  return { ...published, examId: exam.id };
+  return {
+    ...published,
+    examId: exam.id,
+    warnings: window.warning ? [window.warning, ...published.warnings] : published.warnings,
+  };
 }

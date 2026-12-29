@@ -11,6 +11,7 @@ import { normalizePlacementScorecard } from '@/lib/placement/scorecard-payload';
 import { guestRollForEmail, validateOpenLinkGuest } from '@/lib/exams/open-link-guest';
 import { elevateXRequiresStudentRoster } from '@/lib/exam-builder/create-exam-request';
 import { localDateTimeValue } from '@/lib/datetime-local';
+import { normalizeOpenLinkWindow } from '@/lib/exams/open-link-window';
 import type { PlacementCandidate } from '@/lib/placement/types';
 
 const candidate: PlacementCandidate = {
@@ -135,5 +136,21 @@ describe('open-link ElevateX paper', () => {
   it('formats local datetime-local values without shifting to UTC', () => {
     const value = localDateTimeValue(new Date(2026, 11, 29, 15, 7));
     expect(value).toBe('2026-12-29T15:07');
+  });
+
+  it('extends an open-link window that is shorter than the 90-minute paper', () => {
+    const startsAt = new Date('2026-12-29T10:00:00.000Z');
+    const endsAt = new Date('2026-12-29T11:00:00.000Z');
+    const window = normalizeOpenLinkWindow(startsAt, endsAt);
+    expect(window.endsAt.toISOString()).toBe('2026-12-29T11:30:00.000Z');
+    expect(window.warning).toMatch(/90 minutes/);
+  });
+
+  it('keeps an open-link window that already covers the paper', () => {
+    const startsAt = new Date('2026-12-29T10:00:00.000Z');
+    const endsAt = new Date('2026-12-29T14:00:00.000Z');
+    const window = normalizeOpenLinkWindow(startsAt, endsAt);
+    expect(window.endsAt.toISOString()).toBe(endsAt.toISOString());
+    expect(window.warning).toBeUndefined();
   });
 });
