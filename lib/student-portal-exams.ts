@@ -1,12 +1,12 @@
 import type { DbServiceClient } from '@/lib/db/get-db-service';
 import { academicYearInList } from '@/lib/academic-year-match';
+import { prisma } from '@/lib/prisma';
 import { studentTakeUrlForTestId } from '@/lib/exam-builder/elevatex-exam';
 import { isElevateXTestId } from '@/lib/elevatex';
 import type { StudentEvaloraModule } from '@/lib/evalora/module-schedule';
 import {
   isScheduleWindowOpen,
   scheduleEndMs,
-  scheduleStartMs,
   type ExamScheduleRow,
   type StudentExamSchedule,
 } from '@/lib/exam-schedule';
@@ -22,6 +22,54 @@ import {
   sanitizeStudentExamTopic,
   sanitizeStudentFacingText,
 } from '@/lib/placement/elevatex-exam-config';
+
+type StudentRosterRow = {
+  facultyExamRequestId: string | null;
+  scheduleId: string | null;
+  slotNumber: number | null;
+  studentName: string | null;
+  rollNumber: string;
+  department: string | null;
+  year: string | null;
+};
+
+async function loadRosterRowsForStudent(admin: DbServiceClient): Promise<StudentRosterRow[]> {
+  try {
+    return await prisma.examSlotRosterEntry.findMany({
+      select: {
+        facultyExamRequestId: true,
+        scheduleId: true,
+        slotNumber: true,
+        studentName: true,
+        rollNumber: true,
+        department: true,
+        year: true,
+      },
+    });
+  } catch (err) {
+    console.error('[student-portal] roster lookup failed', err);
+  }
+
+  const { data, error } = await admin
+    .from('exam_slot_roster_entries')
+    .select(
+      'faculty_exam_request_id, schedule_id, slot_number, student_name, roll_number, department, year',
+    );
+  if (error) {
+    console.error('[student-portal] roster query failed', error.message);
+    return [];
+  }
+
+  return (data ?? []).map((row) => ({
+    facultyExamRequestId: row.faculty_exam_request_id ? String(row.faculty_exam_request_id) : null,
+    scheduleId: row.schedule_id ? String(row.schedule_id) : null,
+    slotNumber: row.slot_number == null ? null : Number(row.slot_number),
+    studentName: (row.student_name as string | null) ?? null,
+    rollNumber: String(row.roll_number ?? ''),
+    department: (row.department as string | null) ?? null,
+    year: (row.year as string | null) ?? null,
+  }));
+}
 
 export type ApprovedExamRequest = {
   id: string;
@@ -51,26 +99,39 @@ export async function loadStudentSlotAssignmentsByRoll(
   >();
   if (!roll) return out;
 
-  const { data: entries } = await admin
-    .from('exam_slot_roster_entries')
-    .select(
-      'faculty_exam_request_id, slot_number, student_name, roll_number, department, year, branch, academic_year',
-    );
+  const entries = await loadRosterRowsForStudent(admin);
+  const missingScheduleIds = [
+    ...new Set(
+      entries
+        .filter((row) => !row.facultyExamRequestId && row.scheduleId)
+        .map((row) => String(row.scheduleId)),
+    ),
+  ];
+  const schedulesById = new Map<string, { facultyExamRequestId: string | null; slotNumber: number | null }>();
+  if (missingScheduleIds.length) {
+    const schedules = await prisma.examSchedule.findMany({
+      where: { id: { in: missingScheduleIds } },
+      select: { id: true, facultyExamRequestId: true, slotNumber: true },
+    });
+    for (const schedule of schedules) {
+      schedulesById.set(schedule.id, {
+        facultyExamRequestId: schedule.facultyExamRequestId,
+        slotNumber: schedule.slotNumber,
+      });
+    }
+  }
 
-  for (const row of entries ?? []) {
-    if (normalizeRoll(String(row.roll_number ?? '')) !== roll) continue;
-    const requestId = String(row.faculty_exam_request_id ?? '');
-    const slotNum = Number(row.slot_number);
+  for (const row of entries) {
+    if (normalizeRoll(String(row.rollNumber ?? '')) !== roll) continue;
+    const schedule = row.scheduleId ? schedulesById.get(String(row.scheduleId)) : undefined;
+    const requestId = String(row.facultyExamRequestId ?? schedule?.facultyExamRequestId ?? '');
+    const slotNum = Number(row.slotNumber ?? schedule?.slotNumber);
     if (!requestId || !Number.isFinite(slotNum)) continue;
     out.set(requestId, {
       slot_number: Math.floor(slotNum),
-      student_name: (row.student_name as string | null) ?? null,
-      branch:
-        (row.department as string | null) ??
-        (row.branch as string | null) ??
-        undefined,
-      year:
-        (row.year as string | null) ?? (row.academic_year as string | null) ?? undefined,
+      student_name: row.studentName ?? null,
+      branch: row.department ?? undefined,
+      year: row.year ?? undefined,
     });
   }
 
@@ -112,7 +173,9 @@ export function portalVisibilityForSchedule(
 
   if (schedule.status === 'live') return 'live';
 
-  if (schedule.status === 'scheduled' && scheduleStartMs(schedule.starts_at) > now) {
+  // Keep a rostered paper visible after its start time until the window ends.
+  // Start stays gated separately until the examination cell marks the slot live.
+  if (schedule.status === 'scheduled') {
     return 'upcoming';
   }
 
@@ -234,13 +297,9 @@ export async function buildRosterFirstStudentExams(input: {
     const request = input.approvedRequests.find((r) => String(r.id) === requestId);
     if (!request?.published_test_id) continue;
 
-    if (
-      !yearAllowedForRosterStudent(request, input.year, assignment.year)
-    ) {
-      continue;
-    }
-
-    const related = input.schedules.filter((s) => s.faculty_exam_request_id === requestId);
+    const related = input.schedules.filter(
+      (s) => String(s.faculty_exam_request_id ?? '') === requestId,
+    );
     let mySchedule =
       related.find((s) => scheduleSlotNumber(s) === assignment.slot_number) ?? null;
 
@@ -249,6 +308,10 @@ export async function buildRosterFirstStudentExams(input: {
         related.find((s) =>
           s.title.toLowerCase().includes(`slot ${assignment.slot_number}`),
         ) ?? null;
+    }
+
+    if (!mySchedule && related.length === 1) {
+      mySchedule = related[0] ?? null;
     }
 
     if (!mySchedule) continue;
