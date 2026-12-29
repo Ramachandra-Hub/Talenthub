@@ -109,7 +109,7 @@ function StudentLoginForm() {
 
             <AuthCard
               title="Student sign in"
-              description={`Enter your ${COLLEGE.rce} credentials. IV Year (4th year): select IV Year and use sample password Exam2026 to sign in (no roster needed). Other years: your roll must be on the exam roster — sample password alone will not work.`}
+              description={`Enter your ${COLLEGE.rce} credentials. Your roll number must be on the exam roster. Use the password issued with that roster.`}
             >
               <form onSubmit={onSubmit} className="space-y-5">
                 {notice === 'signup_closed' ? (

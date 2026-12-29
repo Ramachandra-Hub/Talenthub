@@ -19,7 +19,7 @@ import {
   ELEVATEX_PLACEHOLDER_QUESTIONS,
   isElevateXBuilderTestType,
 } from '@/lib/exam-builder/elevatex-exam';
-import { enrichSlotsWithPasswords } from '@/lib/roster-credentials-export';
+import { enrichSlotsWithPasswords, stripRosterPasswords } from '@/lib/roster-credentials-export';
 
 export type CreateExamRequestInput = {
   creatorUserId: string;
@@ -151,7 +151,7 @@ export async function createFacultyExamRequestRecord(
   if (input.usesSlotScheduling) {
     insertPayload.uses_slot_scheduling = true;
     if (scheduleSlotsForDb?.length) {
-      insertPayload.schedule_slots_json = scheduleSlotsForDb;
+      insertPayload.schedule_slots_json = stripRosterPasswords(scheduleSlotsForDb);
     }
   }
 
@@ -176,7 +176,7 @@ export async function createFacultyExamRequestRecord(
         questionsPerTopic: input.questionsPerTopic ?? null,
         usesSlotScheduling: Boolean(input.usesSlotScheduling),
         scheduleSlotsJson: scheduleSlotsForDb?.length
-          ? (scheduleSlotsForDb as unknown as Prisma.InputJsonValue)
+          ? (stripRosterPasswords(scheduleSlotsForDb) as unknown as Prisma.InputJsonValue)
           : undefined,
         departmentGroupId: groupId,
       },
@@ -235,11 +235,16 @@ export async function createFacultyExamRequestRecord(
   }
 
   if (input.usesSlotScheduling && scheduleSlotsForDb?.length) {
-    try {
-      await persistSlotRoster(admin, requestId, scheduleSlotsForDb);
-    } catch (err) {
-      console.warn('exam_slot_roster_entries persist skipped:', err);
+    const saved = await persistSlotRoster(admin, requestId, scheduleSlotsForDb);
+    if (saved.saved !== saved.imported) {
+      throw new Error(
+        `Roster save was incomplete: imported ${saved.imported}, saved ${saved.saved}.`,
+      );
     }
+    await admin
+      .from('faculty_exam_requests')
+      .update({ schedule_slots_json: stripRosterPasswords(scheduleSlotsForDb) })
+      .eq('id', requestId);
   }
 
   let testId: string | undefined;

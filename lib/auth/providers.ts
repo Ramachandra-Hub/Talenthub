@@ -45,7 +45,6 @@ export function buildAuthProviders(): Provider[] {
         const roll = normalizeRoll(String(credentials?.rollNumber ?? ''));
         const password = String(credentials?.password ?? '');
         const openJoinProof = String(credentials?.openJoinProof ?? '').trim();
-        const year = String(credentials?.year ?? '').trim();
         const rollErr = validateRollNumber(roll);
         if (rollErr) return null;
 
@@ -81,44 +80,15 @@ export function buildAuthProviders(): Provider[] {
 
         if (!user || user.adminUser) return null;
 
-        const { isSampleStudentPassword } = await import('@/lib/auth/student-roster-gate');
-        const { isFourthYearForDsa } = await import('@/lib/dsa/roster');
-        const { hashPassword } = await import('@/lib/password');
-        const ivSelected = isFourthYearForDsa(year) || isFourthYearForDsa(user.academicYear);
-        const sampleOk = isSampleStudentPassword(password) && ivSelected;
+        const { verifyRosterPassword } = await import('@/lib/auth/student-roster-gate');
+        const roster = await verifyRosterPassword(roll, password);
+        if (!roster) return null;
 
-        if (!user.passwordHash) {
-          if (!sampleOk && !ivSelected) return null;
-          // Create hash so subsequent logins work.
-          const passwordHash = await hashPassword(password);
+        if (user.passwordHash !== roster.passwordHash) {
           await prisma.user.update({
             where: { id: user.id },
-            data: {
-              passwordHash,
-              academicYear: year || user.academicYear || 'IV Year',
-              userRole: 'student',
-            },
+            data: { passwordHash: roster.passwordHash },
           });
-          return {
-            id: user.id,
-            email: user.email,
-            name: user.fullName ?? roll,
-            role: 'student' as const,
-          };
-        }
-
-        const ok = await verifyPassword(password, user.passwordHash);
-        if (!ok && sampleOk) {
-          // IV Year sample password always unlocks.
-          await prisma.user.update({
-            where: { id: user.id },
-            data: {
-              passwordHash: await hashPassword(password),
-              academicYear: year || user.academicYear || 'IV Year',
-            },
-          });
-        } else if (!ok) {
-          return null;
         }
 
         return {

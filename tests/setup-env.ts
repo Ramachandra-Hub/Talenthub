@@ -22,6 +22,16 @@ for (const name of ['.env.local', '.env']) {
   }
 }
 
+const testDatabaseUrl = process.env.TEST_DATABASE_URL?.trim();
+if (testDatabaseUrl) {
+  if (/talenthub-db\.local|59\.145\.172\.213|rds\.amazonaws\.com/i.test(testDatabaseUrl)) {
+    throw new Error('Refusing to run tests against a production database.');
+  }
+  process.env.DATABASE_URL = testDatabaseUrl;
+  process.env.DIRECT_URL = testDatabaseUrl;
+  process.env.DATABASE_SSL = 'disable';
+}
+
 try {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { normalizeDatabaseEnvUrls } = require('../lib/postgres-url') as {

@@ -210,14 +210,11 @@ export function buildSlotRosterImport(
     mode: 'single_slot' | 'slot_column';
     targetSlot?: number;
     replaceExisting?: boolean;
-    defaultPassword?: string;
   },
 ): SlotRosterImportResult {
   if (!mapping.roll_number) {
     throw new Error('Select the roll number column before importing.');
   }
-
-  const defaultPassword = options.defaultPassword?.trim() || '';
 
   const bySlot = new Map<number, ExamSlotRosterEntry[]>();
   const seenBySlot = new Map<number, Set<string>>();
@@ -255,10 +252,7 @@ export function buildSlotRosterImport(
     seenBySlot.set(slotNumber, seen);
 
     const list = bySlot.get(slotNumber) ?? [];
-    list.push({
-      ...entry,
-      password: entry.password || defaultPassword || undefined,
-    });
+    list.push(entry);
     bySlot.set(slotNumber, list);
   }
 

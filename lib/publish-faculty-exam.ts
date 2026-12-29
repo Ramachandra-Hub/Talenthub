@@ -16,6 +16,7 @@ import {
   createSchedulesFromSlots,
   filterConfiguredScheduleSlots,
   parseScheduleSlotsJson,
+  persistSlotRoster,
   rebuildSlotsFromRosterEntries,
   syncExamStudentRosters,
 } from '@/lib/exam-schedule-slots';
@@ -73,7 +74,31 @@ async function finalizeSlotSchedulesOnPublish(
   slots = filterConfiguredScheduleSlots(slots);
   if (slots.length === 0) return;
 
+  const rebuiltForPasswords = await rebuildSlotsFromRosterEntries(admin, requestId, scheduleMeta);
+  if (rebuiltForPasswords.length > 0) {
+    slots = slots.map((slot) => {
+      const rebuiltSlot = rebuiltForPasswords.find((row) => row.slot_number === slot.slot_number);
+      if (!rebuiltSlot) return slot;
+      const hashByRoll = new Map(
+        rebuiltSlot.roster.map((student) => [student.roll_number, student.password]),
+      );
+      return {
+        ...slot,
+        roster: slot.roster.map((student) => ({
+          ...student,
+          password: student.password || hashByRoll.get(student.roll_number),
+        })),
+      };
+    });
+  }
+
   slots = enrichSlotsWithPasswords(slots);
+  const savedRoster = await persistSlotRoster(admin, requestId, slots);
+  if (savedRoster.saved !== savedRoster.imported) {
+    throw new Error(
+      `Roster save was incomplete: imported ${savedRoster.imported}, saved ${savedRoster.saved}.`,
+    );
+  }
 
   const targetDepartments = Array.from(
     new Set([String(request.department), ...((request.target_branches as string[]) ?? [])]),
@@ -90,9 +115,7 @@ async function finalizeSlotSchedulesOnPublish(
       assertRosterProvisionSucceeded(provision, rosterStudents);
     } catch (provisionErr) {
       console.error('[publishFacultyExamRequest] roster provision:', provisionErr);
-      if (process.env.EXAM_REQUIRE_ROSTER_PROVISION === 'true') {
-        throw provisionErr;
-      }
+      throw provisionErr;
     }
   }
 
@@ -132,6 +155,13 @@ async function finalizeSlotSchedulesOnPublish(
 
   if (schedules.length > 0) {
     await syncExamStudentRosters(admin, schedules, slots);
+    const { prisma } = await import('@/lib/prisma');
+    for (const schedule of schedules) {
+      await prisma.examSlotRosterEntry.updateMany({
+        where: { facultyExamRequestId: requestId, slotNumber: schedule.slot_number },
+        data: { scheduleId: schedule.scheduleId },
+      });
+    }
   }
 }
 

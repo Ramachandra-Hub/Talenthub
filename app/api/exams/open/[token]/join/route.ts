@@ -5,7 +5,6 @@ import {
   runStudentCredentialSignIn,
 } from '@/lib/auth/student-sign-in-core';
 import { guardLoginAttempt } from '@/lib/auth/login-rate-limit';
-import { DEFAULT_EXAM_STUDENT_PASSWORD } from '@/lib/roster-credentials-export';
 import { openCodingLockCookieHeader } from '@/lib/exams/open-coding-lock';
 import { createOpenJoinProof } from '@/lib/exams/open-join-proof';
 
@@ -35,7 +34,7 @@ export async function POST(request: NextRequest, context: Params) {
     const joined = await joinOpenExam({
       token,
       rollNumber: body.rollNumber ?? '',
-      password: body.password ?? DEFAULT_EXAM_STUDENT_PASSWORD,
+      password: body.password ?? '',
       branch: body.branch ?? '',
       year: body.year ?? '',
     });
@@ -43,7 +42,7 @@ export async function POST(request: NextRequest, context: Params) {
     const openJoinProof = createOpenJoinProof(joined.userId);
     const signed = await runStudentCredentialSignIn({
       rollNumber: joined.rollNumber,
-      password: body.password || DEFAULT_EXAM_STUDENT_PASSWORD,
+      password: body.password ?? '',
       department: body.branch,
       year: body.year,
       openJoinProof,

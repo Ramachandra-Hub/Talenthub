@@ -24,7 +24,6 @@ import {
   type ExamScheduleSlotInput,
 } from '@/lib/exam-schedule-slots';
 import {
-  DEFAULT_EXAM_STUDENT_PASSWORD,
   downloadRosterCredentialsCsv,
   enrichSlotsWithPasswords,
 } from '@/lib/roster-credentials-export';
@@ -147,7 +146,6 @@ export function RosterSheetImportDialog({
         mode: useSlotColumn ? 'slot_column' : 'single_slot',
         targetSlot: Number(targetSlot),
         replaceExisting,
-        defaultPassword: mapping.password ? undefined : importDefaultPassword,
       });
 
       const nextSlots = enrichSlotsWithPasswords(
@@ -160,24 +158,21 @@ export function RosterSheetImportDialog({
             roster: (replaceExisting ? imported : [...slot.roster, ...imported]).slice(0, cap),
           };
         }),
-        importDefaultPassword,
       );
 
-      const total = [...result.bySlot.values()].reduce((sum, rows) => sum + rows.length, 0);
+      const importedCount = [...result.bySlot.values()].reduce((sum, rows) => sum + rows.length, 0);
+      const savedCount = nextSlots.reduce((sum, slot) => sum + slot.roster.length, 0);
       const slotSummary = [...result.bySlot.entries()]
         .map(([slotNumber, rows]) => `Slot ${slotNumber}: ${rows.length}`)
         .join(' · ');
 
-      const message = `Imported ${total} student(s) (${slotSummary})${
-        result.skipped ? ` · ${result.skipped} row(s) skipped` : ''
-      }`;
+      const message = `Imported ${importedCount}, rejected ${result.skipped}, saved ${savedCount} (${slotSummary})`;
 
       onImport(nextSlots, message);
       if (downloadAfterImport) {
         downloadRosterCredentialsCsv(
           nextSlots,
           `exam-roster-credentials-${new Date().toISOString().slice(0, 10)}.csv`,
-          importDefaultPassword,
         );
       }
       handleClose(false);
@@ -257,20 +252,9 @@ export function RosterSheetImportDialog({
                 ))}
               </div>
 
-              {!mapping.password ? (
-                <label className="block text-xs font-medium text-slate-700">
-                  Default password for students (when sheet has no password column)
-                  <Input
-                    className="mt-1 h-9"
-                    value={importDefaultPassword}
-                    onChange={(e) => setImportDefaultPassword(e.target.value)}
-                    placeholder={DEFAULT_EXAM_STUDENT_PASSWORD}
-                  />
-                  <span className="mt-1 block text-[10px] text-slate-500">
-                    Used for login accounts created when admin approves the exam. Share via the credentials CSV.
-                  </span>
-                </label>
-              ) : null}
+              <p className="text-xs text-slate-600">
+                Students without a password column receive a unique generated password. Download the credentials CSV after import.
+              </p>
 
               {previewRows.length > 0 ? (
                 <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">

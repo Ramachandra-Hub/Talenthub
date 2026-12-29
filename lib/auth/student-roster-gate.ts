@@ -1,21 +1,11 @@
 import { prisma } from '@/lib/prisma';
 import { normalizeRoll } from '@/lib/exam-schedule-slots';
-import { DEFAULT_EXAM_STUDENT_PASSWORD } from '@/lib/roster-credentials-export';
 import { studentAuthEmail, validatePassword } from '@/lib/college-auth';
-import { hashPassword } from '@/lib/password';
+import { hashPassword, verifyPassword } from '@/lib/password';
 import { COLLEGE } from '@/lib/college-brand';
-
-/** Shared sample password for IV Year self-login (and roster defaults). */
-export function sampleStudentPassword(): string {
-  return (
-    process.env.EXAM_STUDENT_DEFAULT_PASSWORD?.trim() ||
-    DEFAULT_EXAM_STUDENT_PASSWORD
-  );
-}
-
-export function isSampleStudentPassword(password: string): boolean {
-  return password.trim() === sampleStudentPassword();
-}
+import { isPasswordHash, isRejectedSharedPassword } from '@/lib/roster-credentials';
+import { academicYearsMatch } from '@/lib/academic-year-match';
+import { departmentsMatch } from '@/lib/department-match';
 
 function rollVariants(roll: string): string[] {
   const n = normalizeRoll(roll);
@@ -27,15 +17,29 @@ export type RosterHit = {
   studentName: string | null;
   department: string | null;
   year: string | null;
-  password: string | null;
+  passwordHash: string;
+  scheduleId: string | null;
 };
 
-/** True when this roll appears on any exam / slot roster. */
+function scheduleStillValid(schedule: {
+  status: string;
+  endsAt: Date | null;
+} | null): boolean {
+  if (!schedule) return true;
+  const status = schedule.status.trim().toLowerCase();
+  if (status === 'ended' || status === 'cancelled' || status === 'canceled' || status === 'closed') {
+    return false;
+  }
+  if (schedule.endsAt && schedule.endsAt.getTime() <= Date.now()) return false;
+  return true;
+}
+
+/** Current roster credential for this roll, or null when missing, revoked, or expired. */
 export async function findExamRosterHit(rollNumber: string): Promise<RosterHit | null> {
   const variants = rollVariants(rollNumber);
   if (!variants.length) return null;
 
-  const slot = await prisma.examSlotRosterEntry.findFirst({
+  const entries = await prisma.examSlotRosterEntry.findMany({
     where: { rollNumber: { in: variants } },
     orderBy: { createdAt: 'desc' },
     select: {
@@ -44,35 +48,29 @@ export async function findExamRosterHit(rollNumber: string): Promise<RosterHit |
       department: true,
       year: true,
       password: true,
+      scheduleId: true,
     },
   });
-  if (slot) {
-    return {
-      rollNumber: slot.rollNumber,
-      studentName: slot.studentName,
-      department: slot.department,
-      year: slot.year,
-      password: slot.password,
-    };
-  }
 
-  const roster = await prisma.examStudentRoster.findFirst({
-    where: { rollNumber: { in: variants } },
-    orderBy: { createdAt: 'desc' },
-    select: {
-      rollNumber: true,
-      fullName: true,
-      branch: true,
-      year: true,
-    },
-  });
-  if (roster) {
+  for (const entry of entries) {
+    const passwordHash = entry.password?.trim() ?? '';
+    if (!isPasswordHash(passwordHash)) continue;
+
+    if (entry.scheduleId) {
+      const schedule = await prisma.examSchedule.findUnique({
+        where: { id: entry.scheduleId },
+        select: { status: true, endsAt: true },
+      });
+      if (!scheduleStillValid(schedule)) continue;
+    }
+
     return {
-      rollNumber: roster.rollNumber,
-      studentName: roster.fullName,
-      department: roster.branch,
-      year: roster.year,
-      password: null,
+      rollNumber: entry.rollNumber,
+      studentName: entry.studentName,
+      department: entry.department,
+      year: entry.year,
+      passwordHash,
+      scheduleId: entry.scheduleId,
     };
   }
 
@@ -83,9 +81,20 @@ export async function isRollOnExamRoster(rollNumber: string): Promise<boolean> {
   return Boolean(await findExamRosterHit(rollNumber));
 }
 
+export async function verifyRosterPassword(
+  rollNumber: string,
+  password: string,
+): Promise<RosterHit | null> {
+  if (isRejectedSharedPassword(password)) return null;
+  const hit = await findExamRosterHit(rollNumber);
+  if (!hit) return null;
+  const ok = await verifyPassword(password, hit.passwordHash);
+  return ok ? hit : null;
+}
+
 /**
- * Non-IV students may only sign in when their roll is on an exam roster.
- * Creates the auth account on first login if the password matches the roster / sample default.
+ * Students sign in only with a current roster credential.
+ * The roster password replaces any older account password.
  */
 export async function ensureRosterStudentAccount(input: {
   rollNumber: string;
@@ -97,11 +106,29 @@ export async function ensureRosterStudentAccount(input: {
   if (!hit) {
     return {
       error:
-        'Your roll number is not on the exam roster. Only IV Year (4th year) students can sign in with the sample password without a roster entry. Ask faculty to add you to the roster.',
+        'Your roll number has no current exam roster credential. Ask faculty to add you and issue a password.',
     };
   }
 
-  const expectedPassword = hit.password?.trim() || sampleStudentPassword();
+  if (input.department && hit.department && !departmentsMatch(input.department, hit.department)) {
+    return { error: 'Department does not match your exam roster.' };
+  }
+  if (input.year && hit.year && !academicYearsMatch(input.year, hit.year)) {
+    return { error: 'Academic year does not match your exam roster.' };
+  }
+
+  const passErr = validatePassword(input.password);
+  if (passErr) return { error: passErr };
+
+  if (isRejectedSharedPassword(input.password)) {
+    return { error: 'That password is not valid. Use the password issued with your exam roster.' };
+  }
+
+  const passwordOk = await verifyPassword(input.password, hit.passwordHash);
+  if (!passwordOk) {
+    return { error: 'Incorrect roster password. Use the password issued with your exam roster.' };
+  }
+
   const email = studentAuthEmail(input.rollNumber);
   const existing = await prisma.user.findFirst({
     where: {
@@ -118,12 +145,15 @@ export async function ensureRosterStudentAccount(input: {
     return { error: 'This account cannot sign in as a student.' };
   }
 
+  const passwordHash = hit.passwordHash || (await hashPassword(input.password));
+
   if (existing) {
     await prisma.user.update({
       where: { id: existing.id },
       data: {
-        branch: input.department || hit.department || existing.branch || undefined,
-        academicYear: input.year || hit.year || existing.academicYear || undefined,
+        passwordHash,
+        branch: hit.department || input.department || existing.branch || undefined,
+        academicYear: hit.year || input.year || existing.academicYear || undefined,
         college: COLLEGE.shortName,
         userRole: 'student',
         fullName: existing.fullName || hit.studentName || existing.fullName,
@@ -132,26 +162,14 @@ export async function ensureRosterStudentAccount(input: {
     return {};
   }
 
-  // First login for a rostered student — password must match roster credentials.
-  if (input.password.trim() !== expectedPassword) {
-    return {
-      error:
-        'Incorrect roster password. Use the password issued with your exam roster (not a personal password until your account exists).',
-    };
-  }
-
-  const passErr = validatePassword(input.password);
-  if (passErr) return { error: passErr };
-
-  const passwordHash = await hashPassword(input.password);
   await prisma.user.create({
     data: {
       email,
       passwordHash,
       rollNumber: normalizeRoll(input.rollNumber),
       fullName: hit.studentName?.trim() || input.rollNumber,
-      branch: input.department || hit.department || null,
-      academicYear: input.year || hit.year || null,
+      branch: hit.department || input.department || null,
+      academicYear: hit.year || input.year || null,
       college: COLLEGE.shortName,
       userRole: 'student',
       subscriptionStatus: 'free',

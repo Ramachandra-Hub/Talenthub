@@ -137,6 +137,13 @@ export async function publishProExamSlot(
   if (!created) throw new Error(`Could not publish Slot ${enrichedSlot.slot_number}.`);
 
   await syncExamStudentRosters(admin, [created], [enrichedSlot]);
+  await prisma.examSlotRosterEntry.updateMany({
+    where: {
+      facultyExamRequestId: exam.facultyExamRequestId,
+      slotNumber: enrichedSlot.slot_number,
+    },
+    data: { scheduleId: created.scheduleId },
+  });
 
   // Ensure configured times are persisted exactly even if a legacy insert fallback ran.
   await prisma.examSchedule.update({

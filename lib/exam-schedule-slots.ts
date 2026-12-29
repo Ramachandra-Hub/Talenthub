@@ -366,95 +366,97 @@ export function parseRosterCsv(text: string): ExamSlotRosterEntry[] {
   return out;
 }
 
-export async function persistSlotRoster(
-  admin: DbServiceClient,
-  requestId: string,
-  slots: ExamScheduleSlotInput[],
-): Promise<void> {
-  await admin.from('exam_slot_roster_entries').delete().eq('faculty_exam_request_id', requestId);
-  await insertSlotRosterRows(admin, requestId, slots);
+export type RosterPersistResult = {
+  imported: number;
+  saved: number;
+};
+
+async function hashRosterPassword(password: string | undefined): Promise<string> {
+  const { hashPassword } = await import('@/lib/password');
+  const { isPasswordHash, rosterPasswordIssue } = await import('@/lib/roster-credentials');
+  const value = password?.trim() ?? '';
+  const issue = rosterPasswordIssue(value);
+  if (issue) {
+    throw new Error(
+      `Roster password is ${issue}. Issue a unique password for every student before saving.`,
+    );
+  }
+  return isPasswordHash(value) ? value : hashPassword(value);
 }
 
-export async function persistSlotRosterForSlot(
-  admin: DbServiceClient,
-  requestId: string,
-  slot: ExamScheduleSlotInput,
-): Promise<void> {
-  await admin
-    .from('exam_slot_roster_entries')
-    .delete()
-    .eq('faculty_exam_request_id', requestId)
-    .eq('slot_number', slot.slot_number);
-  await insertSlotRosterRows(admin, requestId, [slot]);
-}
-
-async function insertSlotRosterRows(
-  admin: DbServiceClient,
+async function replaceSlotRosterRows(
   requestId: string,
   slots: ExamScheduleSlotInput[],
-): Promise<void> {
-  const rows: Array<Record<string, unknown>> = [];
+  slotNumber?: number,
+): Promise<RosterPersistResult> {
+  const rows: Array<{
+    facultyExamRequestId: string;
+    slotNumber: number;
+    rollNumber: string;
+    studentName: string | null;
+    email: string | null;
+    department: string | null;
+    year: string | null;
+    password: string;
+  }> = [];
+
   for (const slot of slots) {
     for (const student of slot.roster) {
       rows.push({
-        faculty_exam_request_id: requestId,
-        slot_number: slot.slot_number,
-        roll_number: student.roll_number,
-        student_name: student.student_name ?? null,
+        facultyExamRequestId: requestId,
+        slotNumber: slot.slot_number,
+        rollNumber: normalizeRoll(student.roll_number),
+        studentName: student.student_name ?? null,
         email: student.email ?? null,
         department: student.branch ?? null,
         year: student.academic_year ?? null,
-        password: student.password ?? null,
+        password: await hashRosterPassword(student.password),
       });
     }
   }
-  if (rows.length === 0) return;
 
-  // Large sittings (up to 1500 per slot) — insert in chunks so one statement does not time out.
-  const CHUNK = 250;
-  for (let i = 0; i < rows.length; i += CHUNK) {
-    const chunk = rows.slice(i, i + CHUNK);
-    const chunkError = await insertSlotRosterChunk(admin, chunk);
-    if (chunkError) throw new Error(chunkError);
-  }
+  const imported = rows.length;
+  await prisma.$transaction(async (tx) => {
+    await tx.examSlotRosterEntry.deleteMany({
+      where: {
+        facultyExamRequestId: requestId,
+        ...(slotNumber != null ? { slotNumber } : {}),
+      },
+    });
+    const CHUNK = 250;
+    for (let i = 0; i < rows.length; i += CHUNK) {
+      await tx.examSlotRosterEntry.createMany({ data: rows.slice(i, i + CHUNK) });
+    }
+    const saved = await tx.examSlotRosterEntry.count({
+      where: {
+        facultyExamRequestId: requestId,
+        ...(slotNumber != null ? { slotNumber } : {}),
+      },
+    });
+    if (saved !== imported) {
+      throw new Error(
+        `Roster save was incomplete: imported ${imported}, saved ${saved}. Nothing was kept.`,
+      );
+    }
+  });
+
+  return { imported, saved: imported };
 }
 
-async function insertSlotRosterChunk(
-  admin: DbServiceClient,
-  rows: Array<Record<string, unknown>>,
-): Promise<string | null> {
-  let { error } = await admin.from('exam_slot_roster_entries').insert(rows);
-  if (
-    error?.message &&
-    (error.message.includes('department') ||
-      error.message.includes('year') ||
-      error.message.includes('branch') ||
-      error.message.includes('academic_year'))
-  ) {
-    const legacyRows = rows.map((row) => {
-      const base = { ...row };
-      if (row.department != null) {
-        (base as Record<string, unknown>).branch = row.department;
-        delete (base as Record<string, unknown>).department;
-      }
-      if (row.year != null) {
-        (base as Record<string, unknown>).academic_year = row.year;
-        delete (base as Record<string, unknown>).year;
-      }
-      return base;
-    });
-    const retry = await admin.from('exam_slot_roster_entries').insert(legacyRows);
-    error = retry.error;
-  }
-  if (error?.message?.includes('password') || error?.message?.includes('login_password')) {
-    const fallbackRows = rows.map((row) => {
-      const { password: _p, login_password: _lp, ...rest } = row as Record<string, unknown>;
-      return rest;
-    });
-    const retry = await admin.from('exam_slot_roster_entries').insert(fallbackRows);
-    error = retry.error;
-  }
-  return error?.message ?? null;
+export async function persistSlotRoster(
+  _admin: DbServiceClient,
+  requestId: string,
+  slots: ExamScheduleSlotInput[],
+): Promise<RosterPersistResult> {
+  return replaceSlotRosterRows(requestId, slots);
+}
+
+export async function persistSlotRosterForSlot(
+  _admin: DbServiceClient,
+  requestId: string,
+  slot: ExamScheduleSlotInput,
+): Promise<RosterPersistResult> {
+  return replaceSlotRosterRows(requestId, [slot], slot.slot_number);
 }
 
 export async function createScheduleForSlot(
@@ -542,7 +544,7 @@ export type CreatedSlotSchedule = {
 };
 
 export async function syncExamStudentRosters(
-  admin: DbServiceClient,
+  _admin: DbServiceClient,
   schedules: CreatedSlotSchedule[],
   slots: ExamScheduleSlotInput[],
 ): Promise<void> {
@@ -550,8 +552,6 @@ export async function syncExamStudentRosters(
 
   const scheduleBySlot = new Map(schedules.map((row) => [row.slot_number, row.scheduleId]));
   const scheduleIds = schedules.map((row) => row.scheduleId);
-
-  await admin.from('exam_student_roster').delete().in('schedule_id', scheduleIds);
 
   const rows: Array<Record<string, unknown>> = [];
   for (const slot of slots) {
@@ -568,12 +568,29 @@ export async function syncExamStudentRosters(
     }
   }
 
-  if (rows.length === 0) return;
-
-  const { error } = await admin.from('exam_student_roster').insert(rows);
-  if (error) {
-    console.warn('[syncExamStudentRosters]', error.message);
-  }
+  await prisma.$transaction(async (tx) => {
+    await tx.examStudentRoster.deleteMany({ where: { scheduleId: { in: scheduleIds } } });
+    if (rows.length === 0) return;
+    const CHUNK = 250;
+    for (let i = 0; i < rows.length; i += CHUNK) {
+      const chunk = rows.slice(i, i + CHUNK).map((row) => ({
+        scheduleId: String(row.schedule_id),
+        rollNumber: String(row.roll_number),
+        fullName: (row.full_name as string | null) ?? null,
+        branch: (row.branch as string | null) ?? null,
+        year: (row.year as string | null) ?? null,
+      }));
+      await tx.examStudentRoster.createMany({ data: chunk });
+    }
+    const saved = await tx.examStudentRoster.count({
+      where: { scheduleId: { in: scheduleIds } },
+    });
+    if (saved !== rows.length) {
+      throw new Error(
+        `Exam student roster save was incomplete: expected ${rows.length}, saved ${saved}.`,
+      );
+    }
+  });
 }
 
 export async function loadSlotsForRequest(

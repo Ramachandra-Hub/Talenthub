@@ -6,7 +6,7 @@ import { gradeDsaSource, parseTestCases } from '@/lib/dsa/grade';
 import { toStudentCodingProblemDto } from '@/lib/dsa/student-problem';
 import { isCodingLanguageId } from '@/lib/coding/languages';
 import { newOpenLinkToken, openJoinPath, resolveOpenLinkPassword } from '@/lib/exams/open-exam-link';
-import { DEFAULT_EXAM_STUDENT_PASSWORD } from '@/lib/roster-credentials-export';
+import { generateRosterPassword } from '@/lib/roster-credentials';
 import type { PlacementScorecard } from '@/lib/placement/types';
 import type { CodingRubricReport } from '@/lib/exam-v2/coding-rubric';
 import {
@@ -69,6 +69,7 @@ export function randomDsaHardOpenTitle(): string {
 }
 
 export async function ensureDsaHardOpenTables(): Promise<void> {
+  if (process.env.DISABLE_RUNTIME_DDL === 'true') return;
   if (tablesReady) return;
   await prisma.$executeRawUnsafe(`
     CREATE TABLE IF NOT EXISTS "dsa_hard_open_attempts" (
@@ -177,7 +178,7 @@ export async function createAndPublishDsaHardOpenExam(input: {
   }
 
   const token = newOpenLinkToken();
-  const password = resolveOpenLinkPassword(input.password ?? DEFAULT_EXAM_STUDENT_PASSWORD);
+  const password = resolveOpenLinkPassword(input.password?.trim() || generateRosterPassword());
   const now = new Date();
   const end = new Date(now.getTime() + 1000 * 60 * 60 * 24 * 30);
   const duration = Math.max(30, Math.min(180, input.durationMinutes ?? 60));
@@ -252,7 +253,7 @@ export async function listDsaHardOpenExams() {
     duration: r.duration,
     status: r.status,
     openLinkPath: r.openLinkToken ? openJoinPath(r.openLinkToken) : null,
-    openLinkPassword: resolveOpenLinkPassword(r.openLinkPassword),
+    openLinkPassword: r.openLinkPassword?.trim() || '',
     joinCount: r._count.openLinkEntries,
     createdAt: r.createdAt,
   }));

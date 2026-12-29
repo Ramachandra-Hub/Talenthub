@@ -92,10 +92,6 @@ export async function provisionStudentsFromSlotRoster(
     return { created: 0, updated: 0, skipped: 0, errors: [] };
   }
 
-  const defaultPassword =
-    input.defaultPassword?.trim() ||
-    process.env.EXAM_STUDENT_DEFAULT_PASSWORD?.trim() ||
-    'Exam2026';
   const defaultYear =
     input.defaultYears.find((y) => isValidAcademicYear(y)) ?? 'III Year';
 
@@ -115,7 +111,18 @@ export async function provisionStudentsFromSlotRoster(
     const branch = (student.branch?.trim() || input.defaultDepartment).trim();
     const yearRaw = student.academic_year?.trim() || defaultYear;
     const academicYear = isValidAcademicYear(yearRaw) ? yearRaw : defaultYear;
-    const password = student.password?.trim() || defaultPassword;
+    const issued = student.password?.trim() ?? '';
+    const { isPasswordHash, isRejectedSharedPassword } = await import('@/lib/roster-credentials');
+    if (!issued || isRejectedSharedPassword(issued)) {
+      result.errors.push(`${roll}: missing issued roster password`);
+      result.skipped += 1;
+      return;
+    }
+    const { generateRosterPassword } = await import('@/lib/roster-credentials');
+    const { hashPassword } = await import('@/lib/password');
+    const passwordHash = isPasswordHash(issued) ? issued : await hashPassword(issued);
+    // Auth adapter hashes this value again, so never send a stored hash as the password.
+    const password = isPasswordHash(issued) ? generateRosterPassword() : issued;
     const fullName = student.student_name?.trim() || roll;
 
     const metadata: Record<string, unknown> = {
@@ -204,6 +211,12 @@ export async function provisionStudentsFromSlotRoster(
 
     if (profileError) {
       result.errors.push(`${roll}: profile ${profileError.message}`);
+    } else if (isPasswordHash(issued)) {
+      const { prisma } = await import('@/lib/prisma');
+      await prisma.user.update({
+        where: { id: userId },
+        data: { passwordHash },
+      });
     }
   });
 

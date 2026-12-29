@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ElevateXScorecardView } from '@/components/placement/elevatex-scorecard-view';
 import type { PlacementScorecard } from '@/lib/placement/types';
-import { DEFAULT_EXAM_STUDENT_PASSWORD } from '@/lib/roster-credentials-export';
 
 type ExamRow = {
   id: string;
@@ -94,7 +93,7 @@ export default function AdminDsaHardOpenPage() {
         body: JSON.stringify({
           title: examTitle.trim() || undefined,
           durationMinutes,
-          password: DEFAULT_EXAM_STUDENT_PASSWORD,
+          password: undefined,
         }),
       });
       const json = await res.json();

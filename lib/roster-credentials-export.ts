@@ -1,38 +1,49 @@
 import { studentAuthEmail } from '@/lib/college-auth';
 import type { ExamScheduleSlotInput, ExamSlotRosterEntry } from '@/lib/exam-schedule-slots';
+import {
+  generateRosterPassword,
+  isPasswordHash,
+  isRejectedSharedPassword,
+} from '@/lib/roster-credentials';
 
+/** @deprecated Shared defaults are rejected. Kept only so old imports fail closed. */
 export const DEFAULT_EXAM_STUDENT_PASSWORD = 'Exam2026';
 
 function csvCell(value: string): string {
   return `"${String(value).replace(/"/g, '""')}"`;
 }
 
-export function resolveRosterPassword(
-  student: ExamSlotRosterEntry,
-  defaultPassword: string = DEFAULT_EXAM_STUDENT_PASSWORD,
-): string {
-  return student.password?.trim() || defaultPassword.trim() || DEFAULT_EXAM_STUDENT_PASSWORD;
+export function resolveRosterPassword(student: ExamSlotRosterEntry): string {
+  const password = student.password?.trim() ?? '';
+  if (!password || isPasswordHash(password) || isRejectedSharedPassword(password)) {
+    throw new Error(
+      `No exportable password for ${student.roll_number}. Re-issue roster credentials and download the CSV immediately.`,
+    );
+  }
+  return password;
 }
 
+/** Assign a unique password to every student who does not already have an issued one. */
 export function enrichSlotsWithPasswords(
   slots: ExamScheduleSlotInput[],
-  defaultPassword: string = DEFAULT_EXAM_STUDENT_PASSWORD,
 ): ExamScheduleSlotInput[] {
-  const fallback = defaultPassword.trim() || DEFAULT_EXAM_STUDENT_PASSWORD;
+  const used = new Set<string>();
   return slots.map((slot) => ({
     ...slot,
-    roster: slot.roster.map((student) => ({
-      ...student,
-      password: resolveRosterPassword(student, fallback),
-    })),
+    roster: slot.roster.map((student) => {
+      const current = student.password?.trim() ?? '';
+      const reusable =
+        Boolean(current) &&
+        (isPasswordHash(current) ||
+          (!isRejectedSharedPassword(current) && current.length >= 8 && !used.has(current)));
+      const password = reusable ? current : generateRosterPassword();
+      used.add(password);
+      return { ...student, password };
+    }),
   }));
 }
 
-export function formatRosterCredentialsCsv(
-  slots: ExamScheduleSlotInput[],
-  defaultPassword: string = DEFAULT_EXAM_STUDENT_PASSWORD,
-): string {
-  const fallback = defaultPassword.trim() || DEFAULT_EXAM_STUDENT_PASSWORD;
+export function formatRosterCredentialsCsv(slots: ExamScheduleSlotInput[]): string {
   const lines = ['roll,email,password,name,department,year,slot'];
 
   for (const slot of slots) {
@@ -40,7 +51,7 @@ export function formatRosterCredentialsCsv(
       const row = [
         student.roll_number,
         student.email?.trim() || studentAuthEmail(student.roll_number),
-        resolveRosterPassword(student, fallback),
+        resolveRosterPassword(student),
         student.student_name ?? '',
         student.branch ?? '',
         student.academic_year ?? '',
@@ -76,10 +87,17 @@ export function downloadTextFile(
 export function downloadRosterCredentialsCsv(
   slots: ExamScheduleSlotInput[],
   filename: string,
-  defaultPassword: string = DEFAULT_EXAM_STUDENT_PASSWORD,
 ): boolean {
-  const enriched = enrichSlotsWithPasswords(slots, defaultPassword);
+  const enriched = enrichSlotsWithPasswords(slots);
   if (countRosterStudents(enriched) === 0) return false;
-  downloadTextFile(filename, formatRosterCredentialsCsv(enriched, defaultPassword));
+  downloadTextFile(filename, formatRosterCredentialsCsv(enriched));
   return true;
+}
+
+/** Drop plaintext passwords before roster JSON is stored. Hashes stay on the roster table. */
+export function stripRosterPasswords(slots: ExamScheduleSlotInput[]): ExamScheduleSlotInput[] {
+  return slots.map((slot) => ({
+    ...slot,
+    roster: slot.roster.map(({ password: _password, ...student }) => student),
+  }));
 }

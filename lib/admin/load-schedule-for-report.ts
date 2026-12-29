@@ -76,6 +76,7 @@ export async function loadScheduleForReport(
           : 'Open exam link'
         : null,
       faculty_exam_request_id: exam.facultyExamRequestId ?? null,
+      created_by: exam.createdBy ?? null,
       test_id: testId,
       status: exam.status === 'published' ? 'live' : 'ended',
       starts_at: exam.startTime.toISOString(),
