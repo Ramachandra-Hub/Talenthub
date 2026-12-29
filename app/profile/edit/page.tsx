@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import type { UserProfile } from '@/lib/types';
 import { getClientUser } from '@/lib/client-auth';
-import { formatDbError } from '@/lib/utils';
+import { safeStudentError } from '@/lib/safe-student-error';
 import { StatusAlert } from '@/components/ui/status-alert';
 import {
   fetchProfileViaApi,
@@ -72,7 +72,7 @@ export default function ProfilePage() {
         resume_text: resolved.resume_text || '',
       });
     } catch (error) {
-      setFetchError(formatDbError(error));
+      setFetchError(safeStudentError('Could not load profile', error));
     } finally {
       setLoading(false);
     }
@@ -123,7 +123,7 @@ export default function ProfilePage() {
     } catch (error) {
       setMessage({
         type: 'error',
-        text: formatDbError(error),
+        text: safeStudentError('Could not save profile', error),
       });
     } finally {
       setSaving(false);
@@ -188,7 +188,7 @@ export default function ProfilePage() {
       }
       setMessage({ type: 'success', text: successText });
     } catch (error) {
-      setMessage({ type: 'error', text: formatDbError(error) });
+      setMessage({ type: 'error', text: safeStudentError('Could not upload resume', error) });
     } finally {
       setUploadingResume(false);
       e.target.value = '';

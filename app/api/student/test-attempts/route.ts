@@ -27,6 +27,7 @@ import { rollNumberFromUser } from '@/lib/admin/roll-number';
 import { slimAnswersForSubmit } from '@/lib/exam-v2/sanitize-answers';
 import { prisma } from '@/lib/prisma';
 import type { Prisma } from '@prisma/client';
+import { studentErrorPayload } from '@/lib/safe-student-error';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -86,11 +87,16 @@ export async function GET(request: Request) {
   if ('response' in auth) return auth.response;
 
   const userId = auth.ctx.user.id;
-  let attempts = await fetchStudentDashboardStatsPrisma(userId);
-  if (!attempts.length) {
-    attempts = await fetchAttemptsForUserPrisma(userId);
+  try {
+    let attempts = await fetchStudentDashboardStatsPrisma(userId);
+    if (!attempts.length) {
+      attempts = await fetchAttemptsForUserPrisma(userId);
+    }
+    return NextResponse.json({ attempts });
+  } catch (err) {
+    console.error('[test-attempts/list]', err);
+    return NextResponse.json(studentErrorPayload('Could not load results', err), { status: 500 });
   }
-  return NextResponse.json({ attempts });
 }
 
 export async function POST(request: Request) {

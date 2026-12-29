@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/server-auth';
 import { submitDsaHardOpenCode } from '@/lib/exams/dsa-hard-open';
+import { studentErrorPayload } from '@/lib/safe-student-error';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -36,7 +37,7 @@ export async function POST(request: Request, ctx: Ctx) {
     const status = (err as Error & { status?: number }).status ?? 500;
     console.error('[open-coding/submit]', err);
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Submit failed' },
+      studentErrorPayload('Submit failed', err),
       { status },
     );
   }

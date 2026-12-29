@@ -1,9 +1,11 @@
-import { Libre_Baskerville } from 'next/font/google';
+import localFont from 'next/font/local';
 import { StudentHubLanding } from '@/components/student/student-hub-landing';
 
-const hubDisplay = Libre_Baskerville({
-  subsets: ['latin'],
-  weight: ['400', '700'],
+const hubDisplay = localFont({
+  src: [
+    { path: '../fonts/LibreBaskerville-Regular.ttf', weight: '400', style: 'normal' },
+    { path: '../fonts/LibreBaskerville-Bold.ttf', weight: '700', style: 'normal' },
+  ],
   variable: '--font-hub-display',
   display: 'swap',
 });

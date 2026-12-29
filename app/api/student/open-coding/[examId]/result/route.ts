@@ -5,6 +5,7 @@ import {
   getDsaHardOpenResult,
 } from '@/lib/exams/dsa-hard-open';
 import { clearOpenCodingLockCookieHeader } from '@/lib/exams/open-coding-lock';
+import { studentErrorPayload } from '@/lib/safe-student-error';
 
 export const runtime = 'nodejs';
 
@@ -31,7 +32,7 @@ export async function GET(request: Request, ctx: Ctx) {
   } catch (err) {
     const status = (err as Error & { status?: number }).status ?? 500;
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Failed to load result' },
+      studentErrorPayload('Failed to load result', err),
       { status },
     );
   }
@@ -51,7 +52,7 @@ export async function POST(request: Request, ctx: Ctx) {
   } catch (err) {
     const status = (err as Error & { status?: number }).status ?? 500;
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Failed to finalize attempt' },
+      studentErrorPayload('Failed to finalize attempt', err),
       { status },
     );
   }

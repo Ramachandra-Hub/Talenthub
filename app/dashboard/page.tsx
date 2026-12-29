@@ -47,7 +47,8 @@ export default function DashboardPage() {
           }
         }
 
-        setAttempts(getClientDashboardAttempts(authUser.id));
+        const localAttempts = getClientDashboardAttempts(authUser.id);
+        setAttempts(localAttempts);
 
         const profileRes = await fetch('/api/student/profile', {
           credentials: 'include',
@@ -96,7 +97,7 @@ export default function DashboardPage() {
         });
         if (attemptsRes.ok) {
           const json = (await attemptsRes.json()) as { attempts?: DashboardAttemptView[] };
-          if (json.attempts?.length) setAttempts(json.attempts);
+          if (Array.isArray(json.attempts)) setAttempts(json.attempts);
         }
       } catch {
         /* Keep the dashboard usable with whatever profile and results already loaded. */
