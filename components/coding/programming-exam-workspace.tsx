@@ -487,7 +487,7 @@ export function ProgrammingExamWorkspace() {
             <p className="text-sm text-slate-700">{output}</p>
             <div className="flex flex-wrap gap-2 justify-center">
               <Button asChild>
-                <Link href="/dashboard">Go to dashboard</Link>
+                <Link href="/exams">Back to examinations</Link>
               </Button>
               <Button variant="outline" asChild>
                 <Link href="/tests">Practice tests</Link>

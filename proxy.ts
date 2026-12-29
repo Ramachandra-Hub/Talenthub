@@ -4,6 +4,7 @@ import { edgeAuth } from '@/lib/auth/auth-edge';
 import {
   defaultRedirectForRole,
   isAdminRoute,
+  isStudentExamOnlyBlockedPath,
   isStudentExperienceRoute,
 } from '@/lib/roles';
 import { isSetupRoutesEnabled } from '@/lib/setup/is-setup-enabled';
@@ -64,17 +65,10 @@ function applyRoleRedirects(
 
   if (role === 'student') {
     if (isAdminRoute(pathname)) {
-      return NextResponse.redirect(new URL('/home', request.url));
+      return NextResponse.redirect(new URL('/exams', request.url));
     }
-    if (
-      pathname === '/dashboard' ||
-      pathname.startsWith('/dashboard/') ||
-      pathname.startsWith('/ai/')
-    ) {
-      return NextResponse.redirect(new URL('/home', request.url));
-    }
-    if (pathname === '/tests' || pathname === '/placement') {
-      return NextResponse.redirect(new URL('/home', request.url));
+    if (isStudentExamOnlyBlockedPath(pathname)) {
+      return NextResponse.redirect(new URL('/exams', request.url));
     }
   }
 

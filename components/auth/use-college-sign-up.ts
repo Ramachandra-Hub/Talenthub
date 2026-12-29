@@ -24,7 +24,7 @@ export function useCollegeSignUp() {
       password,
       fullName,
       role,
-      redirectTo = '/home',
+      redirectTo = '/exams',
       metadata = {},
     }: SignUpOptions) => {
       setError(null);

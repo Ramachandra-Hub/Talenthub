@@ -359,7 +359,7 @@ export default function TakeTestPage({
               </div>
               <div className="flex justify-between">
                 <span className="text-muted-foreground">Proctoring</span>
-                <span className="font-semibold text-amber-700">Camera + tab monitoring</span>
+                <span className="font-semibold text-amber-700">Camera, microphone, and tab monitoring</span>
               </div>
             </div>
             {test.description ? (

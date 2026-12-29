@@ -84,7 +84,7 @@ export function useCameraProctoring({ enabled, videoRef }: Options) {
 
   const startCamera = useCallback(async (): Promise<boolean> => {
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
-      setCameraError('Camera is not supported in this browser.');
+      setCameraError('Camera and microphone are not supported in this browser.');
       setCameraReady(false);
       return false;
     }
@@ -102,7 +102,7 @@ export function useCameraProctoring({ enabled, videoRef }: Options) {
           height: { ideal: 480, max: 480 },
           frameRate: { ideal: 15, max: 15 },
         },
-        audio: false,
+        audio: true,
       });
 
       // Unmounted / disabled while the permission prompt was open.
@@ -115,7 +115,7 @@ export function useCameraProctoring({ enabled, videoRef }: Options) {
       return attachStreamToVideo();
     } catch {
       setCameraError(
-        'Camera access is required for proctored exams. Allow camera permission and retry.',
+        'Camera and microphone access are required for proctored exams. Allow both permissions and retry.',
       );
       setCameraReady(false);
       return false;

@@ -22,7 +22,7 @@ function StudentLoginForm() {
   const redirect = searchParams.get('redirect');
   const notice = searchParams.get('notice');
   const postLogin =
-    redirect && redirect.startsWith('/') && !redirect.startsWith('//') ? redirect : '/home';
+    redirect && redirect.startsWith('/') && !redirect.startsWith('//') ? redirect : '/exams';
 
   const signupOpen = !isSignupDisabled();
   const signupHref = redirect
@@ -169,7 +169,7 @@ function StudentLoginForm() {
                   disabled={loading}
                   className="w-full h-12 text-base font-semibold rounded-xl bg-gradient-to-r from-[#1e3a5f] to-[#16304f] hover:from-[#16304f] hover:to-[#0f2844] text-white shadow-lg shadow-[#1e3a5f]/20 transition-all"
                 >
-                  {loading ? 'Signing in…' : 'Continue to dashboard →'}
+                  {loading ? 'Signing in…' : 'Continue to examination →'}
                 </Button>
 
                 {signupOpen ? (

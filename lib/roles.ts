@@ -54,6 +54,45 @@ export function isAdminRoute(pathname: string): boolean {
   return pathname.startsWith(ADMIN_PREFIX);
 }
 
+const STUDENT_EXAM_ALLOWED_PREFIXES = [
+  '/exams',
+  '/tests/take',
+  '/tests/programming',
+  '/tests/result',
+  '/tests/rmset',
+  '/open-coding',
+] as const;
+
+/** Student portal pages outside the assigned examination flow. */
+export function isStudentExamOnlyBlockedPath(pathname: string): boolean {
+  if (pathname === '/home' || pathname.startsWith('/home/')) return true;
+  if (
+    STUDENT_EXAM_ALLOWED_PREFIXES.some(
+      (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
+    )
+  ) {
+    return false;
+  }
+  return (
+    pathname === '/dashboard' ||
+    pathname.startsWith('/dashboard/') ||
+    pathname.startsWith('/profile') ||
+    pathname.startsWith('/dsa') ||
+    pathname.startsWith('/dsa-arena') ||
+    pathname.startsWith('/learning') ||
+    pathname.startsWith('/leaderboard') ||
+    pathname.startsWith('/achievements') ||
+    pathname.startsWith('/ai/') ||
+    pathname === '/ai' ||
+    pathname.startsWith('/practice') ||
+    pathname.startsWith('/coding') ||
+    pathname === '/tests' ||
+    pathname.startsWith('/tests/') ||
+    pathname === '/placement' ||
+    pathname.startsWith('/placement/')
+  );
+}
+
 type AuthUserLike = {
   id: string;
   email?: string | null;
@@ -131,5 +170,5 @@ export function isValidAcademicYear(value: string): value is AcademicYear {
 
 export function defaultRedirectForRole(role: AppRole): string {
   if (role === 'admin') return '/admin/dashboard';
-  return '/home';
+  return '/exams';
 }
