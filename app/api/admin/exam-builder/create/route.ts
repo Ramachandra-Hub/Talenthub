@@ -27,6 +27,7 @@ import {
 import type { ElevateXTechnicalFormatsMap } from '@/lib/placement/elevatex-technical-config';
 import { loadCodingBankFromDb } from '@/lib/coding/coding-bank-store';
 import { publishBuilderOpenLinkExam } from '@/lib/exams/publish-builder-open-link';
+import { defaultOpenLinkWindow } from '@/lib/exams/open-link-window';
 
 /** Publishing + roster provision can exceed the default 10s on Vercel. */
 export const maxDuration = 120;
@@ -60,7 +61,10 @@ export async function POST(request: NextRequest) {
 
   const testType = String(body.testType ?? 'aptitude');
   const def = getExamBuilderTestType(testType);
-  if (!def) return NextResponse.json({ error: 'Invalid test type' }, { status: 400 });
+  if (!def) {
+    console.error('[exam-builder/create] invalid test type');
+    return NextResponse.json({ error: 'Invalid test type' }, { status: 400 });
+  }
 
   const isElevateX = isElevateXBuilderTestType(testType);
   const openLinkEnabled = Boolean(body.openLinkEnabled);
@@ -68,10 +72,12 @@ export async function POST(request: NextRequest) {
   const scheduleSlots = usesSlotScheduling ? parseScheduleSlotsJson(body.scheduleSlots) : [];
 
   if (isElevateX && openLinkEnabled) {
-    const startsAt = new Date(String(body.startTime ?? body.startsAt ?? ''));
-    const endsAt = new Date(String(body.endTime ?? body.endsAt ?? ''));
+    let startsAt = new Date(String(body.startTime ?? body.startsAt ?? ''));
+    let endsAt = new Date(String(body.endTime ?? body.endsAt ?? ''));
     if (Number.isNaN(startsAt.getTime()) || Number.isNaN(endsAt.getTime())) {
-      return NextResponse.json({ error: 'Set the open-link start and end time.' }, { status: 400 });
+      const fallback = defaultOpenLinkWindow();
+      startsAt = fallback.startsAt;
+      endsAt = fallback.endsAt;
     }
     try {
       const published = await publishBuilderOpenLinkExam(admin, {
@@ -95,11 +101,14 @@ export async function POST(request: NextRequest) {
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Publish failed';
-      return NextResponse.json({ error: message }, { status: 400 });
+      console.error('[exam-builder/create] open-link publish failed:', message);
+      const status = /end date-time|start and end time|at least 90 minutes/i.test(message) ? 400 : 500;
+      return NextResponse.json({ error: message }, { status });
     }
   }
 
   if (isElevateX && !usesSlotScheduling) {
+    console.error('[exam-builder/create] ElevateX publish missing roster slots');
     return NextResponse.json(
       { error: 'ElevateX requires slot scheduling with a student roster.' },
       { status: 400 },
@@ -154,6 +163,7 @@ export async function POST(request: NextRequest) {
   }
 
   if (!targetYears.length) {
+    console.error('[exam-builder/create] no target years');
     return NextResponse.json({ error: 'Select at least one target year' }, { status: 400 });
   }
 

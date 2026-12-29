@@ -36,6 +36,7 @@ import type { FacultyExamQuestion } from '@/lib/faculty-exams';
 import { parseMcqCsv, parseMcqPlainText } from '@/lib/exam-builder/parse-manual-mcqs';
 import { cn } from '@/lib/utils';
 import { localDateTimeValue } from '@/lib/datetime-local';
+import { OPEN_LINK_DURATION_MINUTES } from '@/lib/placement/open-link-paper';
 
 function defaultOpenLinkWindow() {
   const start = new Date();
@@ -204,6 +205,10 @@ export default function AdminExamBuilderPage() {
         setError('Set an open-link start and end time. The window must be at least 90 minutes.');
         return;
       }
+      if (endsAt.getTime() - startsAt.getTime() < OPEN_LINK_DURATION_MINUTES * 60_000) {
+        setError('The open-link window must be at least 90 minutes so every student can finish the paper.');
+        return;
+      }
     } else if (isElevateX && !usesSlotScheduling) {
       setError('Enable slot scheduling and upload the student roster for ElevateX.');
       return;
@@ -219,6 +224,10 @@ export default function AdminExamBuilderPage() {
     }
     if (!questions.length && !needsSyllabus && !isElevateX) {
       setError('Add MCQs by pasting or uploading a question paper below.');
+      return;
+    }
+    if (!openLinkEnabled && !targetYears.length) {
+      setError('Select at least one target year.');
       return;
     }
     if (!departmentGroupId && !department) {
@@ -260,10 +269,12 @@ export default function AdminExamBuilderPage() {
         message?: string;
         takeUrl?: string;
         openLinkPath?: string;
+        warnings?: string[];
       };
       if (!res.ok) throw new Error(json.error ?? 'Publish failed');
 
-      setSuccess(json.message ?? 'Exam published.');
+      const warn = json.warnings?.length ? ` ${json.warnings.join(' ')}` : '';
+      setSuccess(`${json.message ?? 'Exam published.'}${warn}`);
       setTakeUrl(json.takeUrl ?? null);
       setOpenLinkUrl(json.openLinkPath ? `${window.location.origin}${json.openLinkPath}` : null);
     } catch (err) {
@@ -572,7 +583,7 @@ export default function AdminExamBuilderPage() {
         ) : (
           <StatusAlert variant="info">
             Students open the shared link during this window, enter their details, and start the
-            90-minute paper. No roster is required.
+            90-minute paper. Keep the window at least 90 minutes. No roster is required.
           </StatusAlert>
         )}
 
