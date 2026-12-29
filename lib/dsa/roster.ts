@@ -15,21 +15,16 @@ export function isFourthYearForDsa(academicYear: string | null | undefined): boo
 export async function isRollAssignedToDsa(rollNumber: string | null | undefined): Promise<boolean> {
   const roll = rollNumber ? normalizeDsaRoll(rollNumber) : '';
   if (!roll) return false;
-  await ensureDsaTables();
   try {
+    await ensureDsaTables();
     const row = await prisma.dsaRosterEntry.findFirst({
       where: { rollNumber: roll, isActive: true },
       select: { id: true },
     });
     return Boolean(row);
-  } catch {
-    const rows = await prisma.$queryRaw<Array<{ id: string }>>`
-      SELECT id FROM "dsa_roster"
-      WHERE UPPER(REPLACE("roll_number", ' ', '')) = ${roll}
-        AND "is_active" = true
-      LIMIT 1
-    `;
-    return rows.length > 0;
+  } catch (err) {
+    console.error('[dsa/roster] optional roster lookup skipped:', err);
+    return false;
   }
 }
 

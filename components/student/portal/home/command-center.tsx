@@ -76,7 +76,7 @@ export function StudentCommandCenter() {
 
         const hubJson = (await hubRes.json()) as HubPayload & { error?: string };
         if (!hubRes.ok) {
-          setError(hubJson.error ?? 'Could not open your portal');
+          setError('Could not open your portal. Try again.');
           return;
         }
         setHub(hubJson);

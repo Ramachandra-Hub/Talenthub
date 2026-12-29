@@ -47,7 +47,7 @@ export function StudentHubLanding() {
         const res = await fetch('/api/student/hub', { credentials: 'include', cache: 'no-store' });
         const json = (await res.json()) as HubPayload;
         if (!res.ok) {
-          setError(json.error ?? 'Could not open your portal');
+          setError('Could not open your portal. Try again.');
           return;
         }
         setData(json);

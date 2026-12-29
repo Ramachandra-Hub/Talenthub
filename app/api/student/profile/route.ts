@@ -6,6 +6,7 @@ import { auth } from '@/auth';
 import { getDbService } from '@/lib/db/get-db-service';
 import type { UserProfile } from '@/lib/types';
 import type { DbServiceClient } from '@/lib/db/get-db-service';
+import { studentErrorPayload } from '@/lib/safe-student-error';
 
 export const runtime = 'nodejs';
 
@@ -197,16 +198,14 @@ export async function GET(_request: NextRequest) {
         tableMissing: true,
       });
     }
-    return NextResponse.json(
-      { error: insertError?.message ?? 'Could not load profile' },
-      { status: 500 },
-    );
+    return NextResponse.json(studentErrorPayload('Could not load profile', insertError), {
+      status: 500,
+    });
   }
 
-  return NextResponse.json(
-    { error: error?.message ?? 'Could not load profile' },
-    { status: 500 },
-  );
+  return NextResponse.json(studentErrorPayload('Could not load profile', error), {
+    status: 500,
+  });
 }
 
 export async function POST(request: NextRequest) {

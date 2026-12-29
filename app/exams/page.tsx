@@ -1,10 +1,7 @@
-import '../elevatex-portal.css';
-import { ExamCenterView } from '@/components/student/portal/exam/exam-center';
+'use client';
 
-export const metadata = {
-  title: 'Exam Center — ELEVATE-X',
-};
+import { StudentExamsPortal } from '@/components/student/student-exams-portal';
 
 export default function StudentExamsPage() {
-  return <ExamCenterView />;
+  return <StudentExamsPortal />;
 }

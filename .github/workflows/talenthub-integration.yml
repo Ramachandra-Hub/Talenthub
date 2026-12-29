@@ -6,6 +6,7 @@ on:
       - fix/roster-auth-ci
       - fix/student-login-roll-password
       - fix/roster-password-validation
+      - fix/student-dashboard-onprem
       - main
   pull_request:
     branches:

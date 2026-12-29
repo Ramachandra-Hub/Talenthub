@@ -1,9 +1,9 @@
 import { NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/server-auth';
 import { prisma } from '@/lib/prisma';
-import { ensureDsaTables } from '@/lib/dsa/ensure-tables';
 import { isUserAssignedToDsa } from '@/lib/dsa/roster';
 import { COLLEGE } from '@/lib/college-brand';
+import { studentErrorPayload } from '@/lib/safe-student-error';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -13,8 +13,6 @@ export async function GET(request: Request) {
   if ('response' in auth) return auth.response;
 
   try {
-    await ensureDsaTables().catch(() => undefined);
-
     const user = await prisma.user.findUnique({
       where: { id: auth.ctx.user.id },
       select: {
@@ -26,14 +24,22 @@ export async function GET(request: Request) {
       },
     });
 
-    const dsa = await isUserAssignedToDsa(auth.ctx.user.id);
+    let dsaAssigned = false;
+    let dsaRoll = user?.rollNumber || '';
+    try {
+      const dsa = await isUserAssignedToDsa(auth.ctx.user.id);
+      dsaAssigned = dsa.assigned;
+      dsaRoll = dsa.rollNumber || dsaRoll;
+    } catch (err) {
+      console.error('[student/hub] optional DSA assignment unavailable:', err);
+    }
 
     return NextResponse.json({
       college: COLLEGE.shortName,
       department: COLLEGE.departmentTitle,
       student: {
         name: user?.fullName?.trim() || 'Student',
-        rollNumber: dsa.rollNumber || user?.rollNumber || '',
+        rollNumber: dsaRoll || user?.rollNumber || '',
         branch: user?.branch ?? null,
         year: user?.academicYear ?? null,
       },
@@ -50,8 +56,8 @@ export async function GET(request: Request) {
           title: 'DSA Practice',
           subtitle: 'Day-wise coding track & weekly qualification',
           href: '/dsa-arena',
-          available: dsa.assigned,
-          unavailableReason: dsa.assigned
+          available: dsaAssigned,
+          unavailableReason: dsaAssigned
             ? null
             : 'DSA Arena is for IV Year (4th year) students. Sign in with 4th year selected, or ask faculty to assign your roll.',
         },
@@ -59,9 +65,6 @@ export async function GET(request: Request) {
     });
   } catch (err) {
     console.error('[student/hub]', err);
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Could not load student hub' },
-      { status: 500 },
-    );
+    return NextResponse.json(studentErrorPayload('Could not load student hub', err), { status: 500 });
   }
 }
