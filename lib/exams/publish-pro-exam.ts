@@ -89,28 +89,26 @@ async function ensureExamScheduleWindow(
   const status =
     now >= input.startsAt.getTime() && now <= input.endsAt.getTime() ? 'live' : 'scheduled';
 
-  const { data: schedule, error } = await admin
-    .from('exam_schedules')
-    .insert({
+  const schedule = await prisma.examSchedule.create({
+    data: {
       title: input.title.trim(),
       description: input.description?.trim() ?? null,
-      faculty_exam_request_id: input.requestId,
-      test_id: input.testId,
+      facultyExamRequestId: input.requestId,
+      testId: input.testId,
       status,
-      starts_at: input.startsAt.toISOString(),
-      ends_at: input.endsAt.toISOString(),
-      target_departments: input.targetDepartments,
-      target_years: input.targetYears,
-      slot_number: 1,
-      attempt_round: 1,
-      created_by: input.creatorUserId,
-      updated_at: new Date().toISOString(),
-    })
-    .select('id')
-    .single();
+      startsAt: input.startsAt,
+      endsAt: input.endsAt,
+      targetDepartments: input.targetDepartments,
+      targetYears: input.targetYears,
+      slotNumber: 1,
+      attemptRound: 1,
+      createdBy: input.creatorUserId,
+      updatedAt: new Date(),
+    },
+    select: { id: true },
+  });
 
-  if (error) throw new Error(error.message);
-  return schedule?.id as string | undefined;
+  return schedule.id;
 }
 
 export async function publishProExam(
