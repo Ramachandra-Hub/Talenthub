@@ -7,6 +7,7 @@ import postgres from 'postgres';
 import { resolvePostgresUrl, stripDriverUnsafeUrlParams } from '@/lib/postgres-url';
 import { prisma } from '@/lib/prisma';
 import { verifyPassword } from '@/lib/password';
+import { withGeneratedInsertId } from '@/lib/db/insert-id';
 import bcrypt from 'bcryptjs';
 
 type Row = Record<string, unknown>;
@@ -359,7 +360,7 @@ class TableQuery {
     const results: Row[] = [];
     try {
       for (const row of this.insertRows) {
-        const snake = payloadToSnake(row);
+        const snake = withGeneratedInsertId(payloadToSnake(row));
         const cols = Object.keys(snake);
         let mode: 'default' | 'json-arrays' = 'default';
         let inserted: Row[] | null = null;
@@ -434,7 +435,7 @@ class TableQuery {
 
     try {
       for (const row of this.insertRows) {
-        const snake = payloadToSnake(row);
+        const snake = withGeneratedInsertId(payloadToSnake(row));
         const cols = Object.keys(snake);
         const vals = serializeInsertValues(snake, this.table);
         const placeholders = cols.map((_, idx) => `$${idx + 1}`).join(', ');

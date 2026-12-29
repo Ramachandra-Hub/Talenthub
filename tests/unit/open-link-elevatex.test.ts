@@ -12,6 +12,7 @@ import { guestRollForEmail, validateOpenLinkGuest } from '@/lib/exams/open-link-
 import { elevateXRequiresStudentRoster } from '@/lib/exam-builder/create-exam-request';
 import { localDateTimeValue } from '@/lib/datetime-local';
 import { normalizeOpenLinkWindow } from '@/lib/exams/open-link-window';
+import { withGeneratedInsertId } from '@/lib/db/insert-id';
 import type { PlacementCandidate } from '@/lib/placement/types';
 
 const candidate: PlacementCandidate = {
@@ -144,6 +145,14 @@ describe('open-link ElevateX paper', () => {
     const window = normalizeOpenLinkWindow(startsAt, endsAt);
     expect(window.endsAt.toISOString()).toBe('2026-12-29T11:30:00.000Z');
     expect(window.warning).toMatch(/90 minutes/);
+  });
+
+  it('assigns an id when a raw insert omits the primary key', () => {
+    const row = withGeneratedInsertId({ title: 'Open link examination' });
+    expect(String(row.id)).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
+    );
+    expect(withGeneratedInsertId({ id: 'kept', title: 'x' }).id).toBe('kept');
   });
 
   it('keeps an open-link window that already covers the paper', () => {
