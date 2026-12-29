@@ -355,7 +355,7 @@ function FeaturedExamCard({
         </section>
 
         {presentation.isElevateX || isElevateXModule(exam.module_key) ? (
-          <ElevateXLiveInfo showExamInstructions className="rounded-2xl" />
+          <ElevateXLiveInfo showExamInstructions hidePattern durationMinutes={exam.duration_minutes} className="rounded-2xl" />
         ) : null}
 
         <section>

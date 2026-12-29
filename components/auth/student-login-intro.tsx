@@ -9,9 +9,9 @@ const ACCESS_POINTS = [
   },
   {
     icon: '📅',
-    title: 'Slot-based examinations',
+    title: 'Roster-based examinations',
     detail:
-      'Live papers appear when your department opens your assigned slot. The portal refreshes automatically — no manual reload needed.',
+      'Your paper appears when the examination cell opens the exam whose roster includes your roll number. The portal refreshes automatically — no manual reload needed.',
   },
   {
     icon: '📝',
@@ -35,7 +35,7 @@ export function StudentLoginIntro({ compact = false }: { compact?: boolean }) {
           {COLLEGE.rce} · Student portal
         </p>
         <p className="mt-2 text-sm text-slate-700 leading-relaxed">
-          Access live examinations, view your assigned slot, and begin faculty-approved papers when
+          Access live examinations, check your schedule, and begin faculty-approved papers when
           your window opens.
         </p>
       </div>
@@ -53,7 +53,7 @@ export function StudentLoginIntro({ compact = false }: { compact?: boolean }) {
         </h1>
         <p className="mt-4 text-[15px] text-slate-700 leading-relaxed max-w-md">
           {COLLEGE.portalSubtitle}. Use the credentials issued by the examination cell to view
-          scheduled papers, review instructions, and start your assessment when your slot is live.
+          scheduled papers, review instructions, and start your assessment when your exam is live.
         </p>
       </div>
 
@@ -83,7 +83,7 @@ export function StudentLoginIntro({ compact = false }: { compact?: boolean }) {
         <p className="text-xs font-bold uppercase tracking-wide text-amber-900/80">Before you sign in</p>
         <p className="text-sm text-amber-950/90 mt-1.5 leading-relaxed">
           Enter your roll number exactly as on your ID card and the examination password issued for
-          your roster. Department, year, and assigned slot are loaded from college records.
+          your roster. Department and year are loaded from college records.
         </p>
       </div>
     </div>

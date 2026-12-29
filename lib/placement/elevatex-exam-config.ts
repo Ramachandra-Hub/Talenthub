@@ -142,12 +142,13 @@ export function studentFacingExamTopicLabel(
       const format: PlacementTechnicalFormat = deptId
         ? resolveTechnicalFormatForDepartment(deptId, config.technicalFormats)
         : 'mcq';
-      parts.push(technicalSectionSummary(format));
+      parts.push(`Technical: ${technicalSectionSummary(format)}`);
     } else if (section.id === 'programming') {
-      const count = config.programmingProblems.length;
+      const count = Math.min(config.programmingProblems.length, PROGRAMMING_SECTION_PROBLEM_COUNT);
+      const language = config.programmingDefaultLanguage === 'python' ? 'Python' : 'C';
       parts.push(
         count > 0
-          ? `${count} C coding problem${count === 1 ? '' : 's'}`
+          ? `${count} ${language} coding problem${count === 1 ? '' : 's'}`
           : section.short,
       );
     } else {
@@ -185,7 +186,12 @@ export function resolveStudentExamDescription(
   topic: string | null | undefined,
   departmentBranch?: string | null,
 ): string {
-  const cleanDescription = sanitizeStudentFacingText(description, departmentBranch);
+  let cleanDescription = sanitizeStudentFacingText(description, departmentBranch);
+  // The builder's generated label carries a slot key; show the real paper instead.
+  if (cleanDescription && /·\s*slot-\w+\s*$/i.test(cleanDescription)) {
+    if (isElevateXConfigTopic(topic)) cleanDescription = null;
+    else cleanDescription = cleanDescription.replace(/\s*·\s*slot-\w+\s*$/i, '');
+  }
   if (cleanDescription) return cleanDescription;
 
   return (

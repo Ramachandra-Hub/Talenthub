@@ -31,7 +31,7 @@ export const ELEVATEX_EXAM_INSTRUCTIONS = [
   'Complete the assessment within the allotted time.',
   'Read every question carefully before answering.',
   'There is no negative marking unless otherwise announced by the Examination Cell.',
-  'Proctoring — camera and tab monitoring (same as RMSET); violations may auto-submit your paper.',
+  'Proctoring — camera and tab monitoring; tab switches may auto-submit your paper.',
   'Finish the assessment in one sitting. If your connection drops or the page reloads, reopen it in the same browser. The timer keeps running.',
   'After answering all questions, review your responses and click Submit Test to complete your assessment.',
 ] as const;

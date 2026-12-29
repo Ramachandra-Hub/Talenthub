@@ -11,12 +11,17 @@ type Props = {
   /** Show examination instructions list (instructions page). */
   showExamInstructions?: boolean;
   className?: string;
+  /** The surrounding page already lists this exam's real sections and duration. */
+  hidePattern?: boolean;
+  durationMinutes?: number | null;
 };
 
 export function ElevateXLiveInfo({
   compact = false,
   showExamInstructions = false,
   className = '',
+  hidePattern = false,
+  durationMinutes,
 }: Props) {
   if (compact) {
     return (
@@ -59,11 +64,11 @@ export function ElevateXLiveInfo({
         <InfoRow label="Eligibility" value={ELEVATEX_REGISTRATION.eligibility} />
         <InfoRow label="Access" value={ELEVATEX_REGISTRATION.timeSlots} />
         <InfoRow label="Mode" value={ELEVATEX_REGISTRATION.mode} />
-        <InfoRow label="Duration" value={ELEVATEX_REGISTRATION.duration} />
+        <InfoRow label="Duration" value={durationMinutes ? `${durationMinutes} minutes` : ELEVATEX_REGISTRATION.duration} />
         <InfoRow label="Result" value={ELEVATEX_REGISTRATION.passingNote} className="sm:col-span-2" />
       </div>
 
-      <div>
+      <div hidden={hidePattern}>
         <p className="text-xs font-bold uppercase tracking-wide text-slate-500 mb-2">Test pattern</p>
         <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
           <table className="w-full text-xs sm:text-sm">
