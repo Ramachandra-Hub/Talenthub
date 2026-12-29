@@ -1,4 +1,5 @@
 import type { DbServiceClient } from '@/lib/db/get-db-service';
+import { prisma } from '@/lib/prisma';
 import { ELEVATEX_EXAM_NAME, ELEVATEX_MODULE_KEY, ELEVATEX_TEST_ID } from '@/lib/elevatex';
 import { ELEVATEX_BUILDER_TEST_TYPE_ID } from '@/lib/exam-builder/elevatex-exam';
 import { createFacultyExamRequestRecord } from '@/lib/exam-builder/create-exam-request';
@@ -335,6 +336,10 @@ export async function saveElevateXSlot(
       [{ scheduleId, slot_number: input.slot.slot_number }],
       [input.slot],
     );
+    await prisma.examSlotRosterEntry.updateMany({
+      where: { facultyExamRequestId: input.requestId, slotNumber: input.slot.slot_number },
+      data: { scheduleId },
+    });
   }
 
   if (input.goLiveNow && scheduleId) {

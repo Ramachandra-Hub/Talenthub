@@ -98,7 +98,7 @@ export async function runStudentCredentialSignIn(
         return { error: 'Could not start the open-link exam session. Try joining again.' };
       }
       return {
-        error: 'Invalid roll number or password. Your roll must be on the exam roster.',
+        error: 'Invalid roll number or roster password.',
       };
     }
     if (message.includes('schema') || message.includes('Database tables')) {
@@ -112,7 +112,7 @@ export async function runStudentCredentialSignIn(
       return { error: 'Could not start the open-link exam session. Try joining again.' };
     }
     return {
-      error: 'Invalid roll number or password. Your roll must be on the exam roster.',
+      error: 'Invalid roll number or roster password.',
     };
   }
 

@@ -3,8 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { studentAuthEmail } from '@/lib/college-auth';
 import { DEPARTMENTS, ACADEMIC_YEARS } from '@/lib/college-brand';
 import { normalizeRoll } from '@/lib/exam-schedule-slots';
-import { DEFAULT_EXAM_STUDENT_PASSWORD } from '@/lib/roster-credentials-export';
-import { hashPassword, verifyPassword } from '@/lib/password';
+import { hashPassword } from '@/lib/password';
 import { studentTakeUrlForTestId } from '@/lib/exam-builder/elevatex-exam';
 import { academicYearsMatch } from '@/lib/academic-year-match';
 import * as XLSX from 'xlsx';
@@ -30,7 +29,11 @@ export function openJoinPath(token: string): string {
 }
 
 export function resolveOpenLinkPassword(stored: string | null | undefined): string {
-  return stored?.trim() || DEFAULT_EXAM_STUDENT_PASSWORD;
+  const value = stored?.trim() ?? '';
+  if (!value) {
+    throw new Error('This open exam has no issued password.');
+  }
+  return value;
 }
 
 export type OpenExamPublicInfo = {
@@ -123,7 +126,12 @@ export async function joinOpenExam(input: {
     throw new Error('This coding open link is for IV Year (4th year) students only.');
   }
 
-  const expected = resolveOpenLinkPassword(exam.openLinkPassword);
+  const { verifyRosterPassword } = await import('@/lib/auth/student-roster-gate');
+  const roster = await verifyRosterPassword(rollNumber, password);
+  if (!roster) {
+    throw new Error('Use the roll number and password issued with your exam roster.');
+  }
+
   const email = studentAuthEmail(rollNumber);
   const existing = await prisma.user.findFirst({
     where: {
@@ -131,23 +139,7 @@ export async function joinOpenExam(input: {
     },
   });
 
-  const sharedOk = password === expected;
-  let accountOk = false;
-  if (existing?.passwordHash) {
-    accountOk = await verifyPassword(password, existing.passwordHash);
-  }
-  // Open-link exams accept the shared exam password OR the student's own login password.
-  if (!sharedOk && !accountOk) {
-    throw new Error(
-      existing?.passwordHash
-        ? 'Incorrect password. Use the open-link exam password from faculty, or your student login password.'
-        : 'Incorrect exam password for this open link.',
-    );
-  }
-
-  const passwordHash = existing?.passwordHash
-    ? existing.passwordHash
-    : await hashPassword(password);
+  const passwordHash = roster.passwordHash || (await hashPassword(password));
   const user = existing
     ? await prisma.user.update({
         where: { id: existing.id },
@@ -156,7 +148,7 @@ export async function joinOpenExam(input: {
           branch,
           academicYear: year,
           userRole: 'student',
-          // Never reset password on join for existing users.
+          passwordHash,
         },
       })
     : await prisma.user.create({
@@ -189,52 +181,7 @@ export async function joinOpenExam(input: {
     },
   });
 
-  if (exam.facultyExamRequestId) {
-    const schedule = await prisma.examSchedule.findFirst({
-      where: { facultyExamRequestId: exam.facultyExamRequestId, attemptRound: 1 },
-      orderBy: { slotNumber: 'asc' },
-      select: { id: true, slotNumber: true },
-    });
-    if (schedule) {
-      const rosterRow = await prisma.examStudentRoster.findFirst({
-        where: { scheduleId: schedule.id, rollNumber },
-        select: { id: true },
-      });
-      if (!rosterRow) {
-        await prisma.examStudentRoster.create({
-          data: {
-            scheduleId: schedule.id,
-            rollNumber,
-            fullName: user.fullName ?? rollNumber,
-            branch,
-            year,
-          },
-        });
-      }
-      const already = await prisma.examSlotRosterEntry.findFirst({
-        where: {
-          scheduleId: schedule.id,
-          rollNumber,
-        },
-        select: { id: true },
-      });
-      if (!already) {
-        await prisma.examSlotRosterEntry.create({
-          data: {
-            id: randomUUID(),
-            facultyExamRequestId: exam.facultyExamRequestId,
-            scheduleId: schedule.id,
-            slotNumber: schedule.slotNumber ?? 1,
-            rollNumber,
-            studentName: user.fullName ?? rollNumber,
-            email,
-            department: branch,
-            year,
-          },
-        });
-      }
-    }
-  }
+  // Open-link join never adds a student who is not already on the exam roster.
 
   // Use inlined helpers only — never re-import dsa-hard-open here (circular import + duplicate bindings).
   const hardExamId = examIdFromDsaHardPublishedId(exam.publishedTestId);

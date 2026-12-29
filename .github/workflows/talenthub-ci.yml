@@ -8,6 +8,7 @@ on:
   pull_request:
     branches:
       - main
+      - production-cicd-setup
   workflow_dispatch:
 
 permissions:
@@ -21,7 +22,22 @@ jobs:
   validate:
     name: Validate TalentHub
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: talenthub_test
+          POSTGRES_PASSWORD: talenthub_test
+          POSTGRES_DB: talenthub_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U talenthub_test -d talenthub_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
 
     env:
       NEXT_TELEMETRY_DISABLED: '1'
@@ -64,6 +80,21 @@ jobs:
         run: pnpm exec vitest run tests/unit
         env:
           NODE_ENV: test
+
+      - name: Prepare isolated test database
+        run: pnpm exec prisma db push --skip-generate
+        env:
+          DATABASE_URL: postgresql://talenthub_test:talenthub_test@127.0.0.1:5432/talenthub_test
+          DIRECT_URL: postgresql://talenthub_test:talenthub_test@127.0.0.1:5432/talenthub_test
+
+      - name: Run integration tests
+        run: pnpm exec vitest run tests/integration
+        env:
+          NODE_ENV: test
+          DATABASE_SSL: disable
+          TEST_DATABASE_URL: postgresql://talenthub_test:talenthub_test@127.0.0.1:5432/talenthub_test
+          DATABASE_URL: postgresql://talenthub_test:talenthub_test@127.0.0.1:5432/talenthub_test
+          DIRECT_URL: postgresql://talenthub_test:talenthub_test@127.0.0.1:5432/talenthub_test
 
       - name: Build production application
         run: pnpm exec next build

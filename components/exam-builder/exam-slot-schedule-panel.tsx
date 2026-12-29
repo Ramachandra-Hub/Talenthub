@@ -6,7 +6,6 @@ import { Input } from '@/components/ui/input';
 import { StatusAlert } from '@/components/ui/status-alert';
 import { RosterSheetImportDialog } from '@/components/exam-builder/roster-sheet-import-dialog';
 import {
-  DEFAULT_EXAM_STUDENT_PASSWORD,
   downloadRosterCredentialsCsv,
   enrichSlotsWithPasswords,
 } from '@/lib/roster-credentials-export';
@@ -64,12 +63,7 @@ export function ExamSlotSchedulePanel({
   const [activeSlot, setActiveSlot] = useState(1);
   const [importNote, setImportNote] = useState<string | null>(null);
   const [sheetImportOpen, setSheetImportOpen] = useState(false);
-  const [defaultPassword, setDefaultPassword] = useState(DEFAULT_EXAM_STUDENT_PASSWORD);
-
-  const slotsWithPasswords = useMemo(
-    () => enrichSlotsWithPasswords(slots, defaultPassword),
-    [slots, defaultPassword],
-  );
+  const slotsWithPasswords = slots;
 
   const totalStudents = useMemo(
     () => slotsWithPasswords.reduce((sum, slot) => sum + slot.roster.length, 0),
@@ -133,7 +127,6 @@ export function ExamSlotSchedulePanel({
         updateSlot(slotNumber, {
           roster: enrichSlotsWithPasswords(
             [{ slot_number: slotNumber, exam_date: '', start_time: '09:00', end_time: '11:00', roster: roster.slice(0, cap) }],
-            defaultPassword,
           )[0]!.roster,
         });
         return;
@@ -142,7 +135,6 @@ export function ExamSlotSchedulePanel({
       updateSlot(slotNumber, {
         roster: enrichSlotsWithPasswords(
           [{ slot_number: slotNumber, exam_date: '', start_time: '09:00', end_time: '11:00', roster }],
-          defaultPassword,
         )[0]!.roster,
       });
     };
@@ -213,29 +205,21 @@ export function ExamSlotSchedulePanel({
         <div>
           <p className="text-xs font-semibold text-slate-800">Student login passwords</p>
           <p className="text-[11px] text-slate-600 mt-1">
-            Set a default password for students without one in the sheet. Download the credentials CSV and share with students.
+            Each student gets a unique password. Download the credentials CSV immediately and share it. Saved rosters keep only password hashes.
           </p>
         </div>
         <div className="flex flex-wrap gap-3 items-end">
-          <label className="block text-xs font-medium text-slate-600 min-w-[180px]">
-            Default password
-            <Input
-              className="mt-1 h-9"
-              value={defaultPassword}
-              onChange={(e) => setDefaultPassword(e.target.value)}
-              placeholder={DEFAULT_EXAM_STUDENT_PASSWORD}
-            />
-          </label>
           <Button
             type="button"
             variant="outline"
             size="sm"
             disabled={!current?.roster.length}
             onClick={() => {
+              const issued = enrichSlotsWithPasswords(slots);
+              onSlotsChange(issued);
               const ok = downloadRosterCredentialsCsv(
-                slotsWithPasswords.filter((slot) => slot.slot_number === activeSlot),
+                issued.filter((slot) => slot.slot_number === activeSlot),
                 `slot-${activeSlot}-credentials.csv`,
-                defaultPassword,
               );
               if (!ok) setImportNote('No students in this slot to export.');
             }}
@@ -248,10 +232,11 @@ export function ExamSlotSchedulePanel({
             size="sm"
             disabled={totalStudents === 0}
             onClick={() => {
+              const issued = enrichSlotsWithPasswords(slots);
+              onSlotsChange(issued);
               const ok = downloadRosterCredentialsCsv(
-                slotsWithPasswords,
+                issued,
                 'all-slots-credentials.csv',
-                defaultPassword,
               );
               if (!ok) setImportNote('Upload roster students before downloading credentials.');
             }}
@@ -437,9 +422,9 @@ export function ExamSlotSchedulePanel({
         open={sheetImportOpen}
         onOpenChange={setSheetImportOpen}
         slots={slots}
-        defaultPassword={defaultPassword}
+        defaultPassword=""
         onImport={(nextSlots, message) => {
-          onSlotsChange(enrichSlotsWithPasswords(nextSlots, defaultPassword));
+          onSlotsChange(enrichSlotsWithPasswords(nextSlots));
           setImportNote(message);
         }}
       />

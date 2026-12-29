@@ -78,10 +78,18 @@ export function buildAuthProviders(): Provider[] {
           include: { adminUser: true },
         });
 
-        if (!user?.passwordHash || user.adminUser) return null;
+        if (!user || user.adminUser) return null;
 
-        const ok = await verifyPassword(password, user.passwordHash);
-        if (!ok) return null;
+        const { verifyRosterPassword } = await import('@/lib/auth/student-roster-gate');
+        const roster = await verifyRosterPassword(roll, password);
+        if (!roster) return null;
+
+        if (user.passwordHash !== roster.passwordHash) {
+          await prisma.user.update({
+            where: { id: user.id },
+            data: { passwordHash: roster.passwordHash },
+          });
+        }
 
         return {
           id: user.id,

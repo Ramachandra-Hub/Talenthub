@@ -1,0 +1,125 @@
+name: TalentHub On-Prem Deployment
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit_sha:
+        description: Exact commit SHA already validated on production-cicd-setup
+        required: true
+      action:
+        description: deploy or rollback
+        required: true
+        type: choice
+        options:
+          - deploy
+          - rollback
+
+permissions:
+  contents: read
+
+concurrency:
+  group: talenthub-onprem-deploy
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify commit and build in isolation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    environment: production
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      DATABASE_URL: postgresql://test:test@127.0.0.1:1/talenthub_build
+      DIRECT_URL: postgresql://test:test@127.0.0.1:1/talenthub_build
+    steps:
+      - name: Checkout requested commit
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.commit_sha }}
+          persist-credentials: false
+
+      - name: Confirm commit identity
+        run: |
+          test "$(git rev-parse HEAD)" = "${{ inputs.commit_sha }}"
+          git merge-base --is-ancestor "${{ inputs.commit_sha }}" origin/production-cicd-setup
+
+      - name: Configure Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+
+      - name: Install pnpm
+        run: npm install --global pnpm@9.15.9
+
+      - name: Install, validate, and build
+        run: |
+          pnpm install --frozen-lockfile --ignore-scripts
+          pnpm exec prisma validate
+          pnpm exec prisma generate
+          pnpm exec tsc --noEmit --pretty false
+          pnpm exec vitest run tests/unit
+          pnpm exec next build
+          test -s .next/BUILD_ID
+
+      - name: Record artifact identity
+        run: |
+          echo "Validated commit ${{ inputs.commit_sha }}"
+          echo "Build id $(cat .next/BUILD_ID)"
+          echo "Deploy action ${{ inputs.action }}"
+          echo "Application host is Proxmox CT 172. PostgreSQL stays on CT 173 and is not published."
+          echo "Coding judge stays on VM 174. Untrusted code is not executed on CT 172."
+
+  deploy:
+    name: Deploy or roll back on the application host
+    needs: verify
+    # Must run on a runner inside the campus network. Do not publish CT 172, CT 173, or Proxmox.
+    runs-on: [self-hosted, talenthub-onprem]
+    timeout-minutes: 30
+    environment: production
+    steps:
+      - name: Require deployment secrets
+        env:
+          DEPLOY_HOST: ${{ secrets.TALENTHUB_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.TALENTHUB_DEPLOY_USER }}
+          DEPLOY_KEY: ${{ secrets.TALENTHUB_DEPLOY_SSH_KEY }}
+        run: |
+          test -n "$DEPLOY_HOST"
+          test -n "$DEPLOY_USER"
+          test -n "$DEPLOY_KEY"
+          case "$DEPLOY_HOST" in
+            *5432*|*"proxmox"* ) echo "Refusing a database or Proxmox management host"; exit 1 ;;
+          esac
+
+      - name: Deploy selected commit
+        if: ${{ inputs.action == 'deploy' }}
+        env:
+          DEPLOY_HOST: ${{ secrets.TALENTHUB_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.TALENTHUB_DEPLOY_USER }}
+          DEPLOY_KEY: ${{ secrets.TALENTHUB_DEPLOY_SSH_KEY }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/talenthub_deploy
+          chmod 600 ~/.ssh/talenthub_deploy
+          ssh -i ~/.ssh/talenthub_deploy -o StrictHostKeyChecking=yes "$DEPLOY_USER@$DEPLOY_HOST" \
+            "set -euo pipefail; cd /opt/talenthub; git fetch origin production-cicd-setup; git checkout --detach ${{ inputs.commit_sha }}; test \"\$(git rev-parse HEAD)\" = '${{ inputs.commit_sha }}'; pnpm install --frozen-lockfile; pnpm build; sudo systemctl reload talenthub || sudo systemctl restart talenthub"
+
+      - name: Roll back to the previous release
+        if: ${{ inputs.action == 'rollback' }}
+        env:
+          DEPLOY_HOST: ${{ secrets.TALENTHUB_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.TALENTHUB_DEPLOY_USER }}
+          DEPLOY_KEY: ${{ secrets.TALENTHUB_DEPLOY_SSH_KEY }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/talenthub_deploy
+          chmod 600 ~/.ssh/talenthub_deploy
+          ssh -i ~/.ssh/talenthub_deploy -o StrictHostKeyChecking=yes "$DEPLOY_USER@$DEPLOY_HOST" \
+            "set -euo pipefail; cd /opt/talenthub; git checkout --detach ${{ inputs.commit_sha }}; test \"\$(git rev-parse HEAD)\" = '${{ inputs.commit_sha }}'; pnpm install --frozen-lockfile; pnpm build; sudo systemctl reload talenthub || sudo systemctl restart talenthub"
+
+      - name: Health check
+        env:
+          HEALTH_URL: ${{ secrets.TALENTHUB_HEALTH_URL }}
+        run: |
+          test -n "$HEALTH_URL"
+          curl --fail --silent --show-error --max-time 20 "$HEALTH_URL"

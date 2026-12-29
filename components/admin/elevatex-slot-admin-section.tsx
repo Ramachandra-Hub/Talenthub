@@ -186,8 +186,8 @@ export function ElevateXSlotAdminSection() {
           </h3>
           <p className="text-sm text-slate-600 mt-1 max-w-2xl">
             Upload slot-wise student rosters. Publish when Slot 1 is ready — it goes live immediately.
-            Students sign in with <strong>roll number</strong> (not email) and the password from your CSV or
-            the default (<code className="text-xs">Exam2026</code>). Download the credentials CSV after import.
+            Students sign in with <strong>roll number</strong> and the unique password issued in the credentials CSV.
+            Download that CSV after import.
           </p>
         </div>
         <ElevateXLiveInfo compact />

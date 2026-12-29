@@ -1,0 +1,122 @@
+name: TalentHub Roster Integration
+
+on:
+  push:
+    branches:
+      - fix/roster-auth-ci
+  pull_request:
+    branches:
+      - production-cicd-setup
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: talenthub-integration-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  integration:
+    name: PostgreSQL integration validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: talenthub_ci
+          POSTGRES_PASSWORD: talenthub_ci
+          POSTGRES_DB: talenthub_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U talenthub_ci -d talenthub_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      DISABLE_RUNTIME_DDL: 'true'
+      AUTO_RDS_SCHEMA: 'false'
+      SKIP_DB_PUSH_AT_BUILD: 'true'
+      VERCEL_DB_PUSH_AT_BUILD: 'false'
+      ALLOW_ADMIN_BOOTSTRAP: 'false'
+
+    steps:
+      - name: Checkout application
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Configure Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+
+      - name: Install pnpm
+        run: npm install --global pnpm@9.15.9
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Validate Prisma schema
+        run: pnpm exec prisma validate
+        env:
+          DATABASE_URL: postgresql://talenthub_ci:talenthub_ci@127.0.0.1:5432/talenthub_ci
+          DIRECT_URL: postgresql://talenthub_ci:talenthub_ci@127.0.0.1:5432/talenthub_ci
+
+      - name: Generate Prisma client
+        run: pnpm exec prisma generate
+
+      - name: TypeScript validation
+        run: pnpm exec tsc --noEmit --pretty false
+
+      - name: Run unit tests
+        run: pnpm exec vitest run tests/unit
+        env:
+          NODE_ENV: test
+
+      - name: Initialise disposable test schema
+        run: |
+          case "$DATABASE_URL" in
+            *talenthub-db.local*|*59.145.172.213*|*rds.amazonaws.com*)
+              echo "Refusing a production database URL"
+              exit 1
+              ;;
+          esac
+          test "$DATABASE_URL" = "postgresql://talenthub_ci:talenthub_ci@127.0.0.1:5432/talenthub_ci"
+          test "$DIRECT_URL" = "$DATABASE_URL"
+          test "$TEST_DATABASE_URL" = "$DATABASE_URL"
+          pnpm exec prisma db push --skip-generate
+        env:
+          DATABASE_SSL: disable
+          DATABASE_URL: postgresql://talenthub_ci:talenthub_ci@127.0.0.1:5432/talenthub_ci
+          DIRECT_URL: postgresql://talenthub_ci:talenthub_ci@127.0.0.1:5432/talenthub_ci
+          TEST_DATABASE_URL: postgresql://talenthub_ci:talenthub_ci@127.0.0.1:5432/talenthub_ci
+
+      - name: Run integration tests
+        run: pnpm exec vitest run tests/integration
+        env:
+          NODE_ENV: test
+          DATABASE_SSL: disable
+          DATABASE_URL: postgresql://talenthub_ci:talenthub_ci@127.0.0.1:5432/talenthub_ci
+          DIRECT_URL: postgresql://talenthub_ci:talenthub_ci@127.0.0.1:5432/talenthub_ci
+          TEST_DATABASE_URL: postgresql://talenthub_ci:talenthub_ci@127.0.0.1:5432/talenthub_ci
+
+      - name: Build production application
+        run: pnpm exec next build
+        env:
+          NODE_ENV: production
+          NODE_OPTIONS: --max-old-space-size=6144
+          DATABASE_URL: postgresql://talenthub_ci:talenthub_ci@127.0.0.1:5432/talenthub_ci
+          DIRECT_URL: postgresql://talenthub_ci:talenthub_ci@127.0.0.1:5432/talenthub_ci
+
+      - name: Validate generated build
+        run: |
+          test -s .next/BUILD_ID
+          echo "TalentHub integration validation completed"
