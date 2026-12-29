@@ -63,7 +63,7 @@ export async function POST(request: NextRequest, context: Params) {
     return NextResponse.json({
       ...result,
       message: result.openLinkPath
-        ? 'Exam published with an open join link. Anyone with the link can sign in using roll number, the default password, branch, and year.'
+        ? 'Exam published with an open join link. Anyone with the link can enter name, branch, year, and email, then start the ElevateX paper.'
         : 'Exam published and scheduled. Students can take it from their portal; use Live Dashboard and Test Reports for results and PDF exports.',
       links: {
         liveDashboard: '/admin/live-dashboard',

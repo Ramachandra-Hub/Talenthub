@@ -131,7 +131,12 @@ export default function PlacementAssessmentStartPage() {
       {status.completed ? (
         <div className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-950">
           <p className="font-semibold">You have already submitted this exam.</p>
-          <p className="mt-1">Each student gets one attempt. Results are shared by your Examination Cell.</p>
+          <p className="mt-1">Each student gets one attempt.</p>
+          {status.attemptId ? (
+            <Link href={`/placement/result/${status.attemptId}`} className="mt-2 inline-block underline">
+              View your report
+            </Link>
+          ) : null}
         </div>
       ) : status.examWindowOpen !== true ? (
         <p role="alert" className="mb-4">

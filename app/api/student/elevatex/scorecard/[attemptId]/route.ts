@@ -1,12 +1,50 @@
 import { NextResponse } from 'next/server';
-import { isScopedElevateXAttemptId } from '@/lib/elevatex';
 import { requireAuth } from '@/lib/server-auth';
 import { attachElevateXScorecardToAttemptPrisma } from '@/lib/placement/elevatex-scorecard-recovery';
 import { parseElevateXScorecardFromAnswers } from '@/lib/placement/scorecard-payload';
 import { isUuidAttemptId } from '@/lib/db/resolve-test-id-for-insert';
+import { isScopedElevateXAttemptId } from '@/lib/elevatex';
+import { prisma } from '@/lib/prisma';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 30;
+
+/** GET — the student who owns a completed open-link attempt may read their own report. */
+export async function GET(
+  request: Request,
+  { params }: { params: Promise<{ attemptId: string }> },
+) {
+  const auth = await requireAuth(['student'], request);
+  if ('response' in auth) return auth.response;
+  const { attemptId } = await params;
+  if (!isUuidAttemptId(attemptId)) {
+    return NextResponse.json({ error: 'Invalid attempt id' }, { status: 400 });
+  }
+
+  const attempt = await prisma.testAttempt.findFirst({
+    where: { id: attemptId, userId: auth.ctx.user.id },
+    select: { answers: true, scheduleId: true, completedAt: true, status: true },
+  });
+  if (!attempt?.scheduleId || (!attempt.completedAt && attempt.status !== 'completed')) {
+    return NextResponse.json({ error: 'Report is not available yet.' }, { status: 404 });
+  }
+
+  const schedule = await prisma.examSchedule.findUnique({
+    where: { id: attempt.scheduleId },
+    select: { facultyExamRequestId: true },
+  });
+  const exam = schedule?.facultyExamRequestId
+    ? await prisma.exam.findFirst({
+        where: { facultyExamRequestId: schedule.facultyExamRequestId, openLinkEnabled: true },
+        select: { id: true },
+      })
+    : null;
+  if (!exam) return NextResponse.json({ error: 'Report is available in the admin portal.' }, { status: 403 });
+
+  const scorecard = parseElevateXScorecardFromAnswers(attempt.answers);
+  if (!scorecard) return NextResponse.json({ error: 'Report is not available yet.' }, { status: 404 });
+  return NextResponse.json({ scorecard }, { headers: { 'Cache-Control': 'private, no-store' } });
+}
 
 /** POST — student saves ElevateX scorecard after submit (section-wise admin report). */
 export async function POST(

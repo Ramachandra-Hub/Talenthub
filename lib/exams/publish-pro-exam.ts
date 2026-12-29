@@ -20,14 +20,14 @@ import {
   mergeElevateXExamConfig,
   serializeElevateXExamConfig,
 } from '@/lib/placement/elevatex-exam-config';
-import { loadCodingBankFromDb } from '@/lib/coding/coding-bank-store';
+import { buildOpenLinkMcqs, OPEN_LINK_DURATION_MINUTES, openLinkCodingProblems } from '@/lib/placement/open-link-paper';
 import { isProgrammingLanguageSubject } from '@/lib/exams/programming-subjects';
 import {
   createProExamTestSections,
   sectionPlansFromBlocks,
 } from '@/lib/exams/create-pro-exam-sections';
 import { parseSubjectRubricConfig } from '@/lib/exams/pro-exam-rubric';
-import { newOpenLinkToken, openJoinPath, resolveOpenLinkPassword } from '@/lib/exams/open-exam-link';
+import { newOpenLinkToken, openJoinPath } from '@/lib/exams/open-exam-link';
 import { ACADEMIC_YEARS, DEPARTMENTS } from '@/lib/college-brand';
 
 export type PublishProExamInput = {
@@ -114,9 +114,10 @@ export async function publishProExam(
 ): Promise<PublishProExamResult> {
   const exam = await getExamDetails(input.examId);
   if (!exam) throw new Error('Exam not found');
-  if (exam.subjects.length === 0) throw new Error('Add at least one subject before publishing.');
+  const openLinkEnabledEarly = Boolean(input.openLinkEnabled);
+  if (!openLinkEnabledEarly && exam.subjects.length === 0) throw new Error('Add at least one subject before publishing.');
   if (!input.targetYears.length) throw new Error('Select at least one target year.');
-  if (!input.primaryDepartment?.trim() && !input.departmentGroupId) {
+  if (!openLinkEnabledEarly && !input.primaryDepartment?.trim() && !input.departmentGroupId) {
     throw new Error('Choose a primary department or department group.');
   }
 
@@ -130,7 +131,7 @@ export async function publishProExam(
 
   const questionsPerSubject = Math.min(Math.max(input.questionsPerSubject ?? 5, 1), 30);
   const codingProblemsPerSubject = Math.min(Math.max(input.codingProblemsPerSubject ?? 3, 1), 10);
-  const useElevateX = isElevateXStyleProExam(exam.subjects);
+  const useElevateX = openLinkEnabledEarly || isElevateXStyleProExam(exam.subjects);
   const testType = useElevateX ? 'elevatex' : 'rmset';
   const slotKey = `pro-${input.examId.slice(0, 8)}`;
 
@@ -167,7 +168,20 @@ export async function publishProExam(
     topicSlugs = drawn.topicSlugs;
     subjectBlocks = drawn.subjectBlocks;
     questions = drawn.questions;
+  } else if (openLinkEnabledEarly) {
+    const durationMinutes = Math.max(exam.duration, OPEN_LINK_DURATION_MINUTES);
+    const config = mergeElevateXExamConfig({
+      enabledSections: ['technical', 'programming'],
+      programmingProblems: openLinkCodingProblems(),
+      programmingDefaultLanguage: 'c',
+      paper: 'open-link',
+      mcqQuestions: buildOpenLinkMcqs(input.examId),
+      durationSec: durationMinutes * 60,
+      programmingProblemCount: 5,
+    });
+    elevateXTopic = serializeElevateXExamConfig(config);
   } else {
+    const { loadCodingBankFromDb } = await import('@/lib/coding/coding-bank-store');
     const programmingProblems = await loadCodingBankFromDb({ language: 'c', limit: 3 });
     const config = mergeElevateXExamConfig({
       enabledSections: ['technical', 'programming'],
@@ -251,7 +265,14 @@ export async function publishProExam(
             ? [...DEPARTMENTS]
             : Array.from(new Set([created.department, ...created.target_branches])),
           startsAt: new Date(exam.start_time),
-          endsAt: new Date(exam.end_time),
+          endsAt: new Date(
+            openLinkEnabled
+              ? Math.max(
+                  new Date(exam.end_time).getTime(),
+                  new Date(exam.start_time).getTime() + Math.max(exam.duration, 90) * 60_000,
+                )
+              : new Date(exam.end_time).getTime(),
+          ),
         });
       }
     } catch (err) {
@@ -276,7 +297,7 @@ export async function publishProExam(
   }
 
   const openLinkToken = openLinkEnabled ? newOpenLinkToken() : null;
-  const openLinkPassword = openLinkEnabled ? resolveOpenLinkPassword(null) : null;
+  const openLinkPassword = null;
 
   await prisma.exam.update({
     where: { id: input.examId },
@@ -302,7 +323,7 @@ export async function publishProExam(
     scheduleId,
     takeUrl,
     openLinkPath: openLinkToken ? openJoinPath(openLinkToken) : undefined,
-    openLinkPassword: openLinkPassword ?? undefined,
+    openLinkPassword: undefined,
     warnings,
   };
 }

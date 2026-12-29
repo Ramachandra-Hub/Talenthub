@@ -26,6 +26,8 @@ type Props = {
   defaultLanguage?: CodingLanguageId;
   /** Sidebar heading (e.g. Programming vs Technical coding). */
   sectionTitle?: string;
+  /** When set, the student may choose only these languages. */
+  allowedLanguages?: CodingLanguageId[];
 };
 
 type EditorState = {
@@ -53,7 +55,11 @@ export function PlacementCodingSection({
   onSubmissionChange,
   defaultLanguage,
   sectionTitle = 'Coding problems',
+  allowedLanguages,
 }: Props) {
+  const languages = allowedLanguages?.length
+    ? CODING_LANGUAGES.filter((language) => allowedLanguages.includes(language.id))
+    : CODING_LANGUAGES;
   const [activeIndex, setActiveIndex] = useState(0);
   const [running, setRunning] = useState(false);
   const [customInput, setCustomInput] = useState('');
@@ -315,7 +321,7 @@ export function PlacementCodingSection({
               value={editor.language}
               onChange={(e) => setLanguage(e.target.value)}
             >
-              {CODING_LANGUAGES.map((l) => (
+              {languages.map((l) => (
                 <option key={l.id} value={l.id}>
                   {l.label}
                 </option>

@@ -58,7 +58,9 @@ export function elevateXStatusPayload(
     examDurationSec: c.examDurationSec,
     programmingDefaultLanguage: c.programmingDefaultLanguage,
     programmingProblemCount: c.programmingProblems.length,
+    openLinkPaper: c.paper === 'open-link',
     // Questions are released only once the attempt has started.
     programmingProblems: attempt && c.enabledSections.includes('programming') ? c.programmingProblems : [],
+    mcqQuestions: attempt && c.paper === 'open-link' ? c.mcqQuestions : [],
   };
 }

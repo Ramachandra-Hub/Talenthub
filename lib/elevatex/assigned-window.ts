@@ -5,6 +5,7 @@ import { ELEVATEX_EXAM_NAME, isElevateXTestId } from '@/lib/elevatex';
 import { ELEVATEX_BUILDER_TEST_TYPE_ID } from '@/lib/exam-builder/elevatex-exam';
 import { createSharedTtlCache } from '@/lib/cache/shared-ttl-cache';
 import { findRosterMembership, rosterRoll, type RosterMembership } from '@/lib/exams/roster-membership';
+import { findOpenLinkMembership } from '@/lib/exams/open-exam-link';
 import { findDepartment } from '@/lib/placement/config';
 import { rollNumberFromUser } from '@/lib/admin/roll-number';
 import { placementDepartmentIdFromBranch } from '@/lib/placement/student-candidate';
@@ -117,7 +118,9 @@ export async function resolveAssignedElevateX(userId: string, scheduleId: string
   if (user && !rosterRoll(user.rollNumber)) user.rollNumber = rollNumberFromUser(user.email ?? '') || null;
   const rollNumber = rosterRoll(user?.rollNumber);
   if (!user || !rollNumber) return null;
-  const membership = await findRosterMembership(user.rollNumber ?? rollNumber, ctx.requestId);
+  const membership =
+    (await findRosterMembership(user.rollNumber ?? rollNumber, ctx.requestId)) ??
+    (await findOpenLinkMembership(userId, ctx.requestId));
   if (!membership) return null;
   const departmentId = placementDepartmentIdFromBranch(membership.department || user.branch);
   return {

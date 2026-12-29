@@ -842,7 +842,8 @@ export default function PlacementTakePage() {
               problems={sectionState.problems}
               submissions={sectionState.submissions}
               defaultLanguage={session.candidate.programmingDefaultLanguage ?? 'c'}
-              sectionTitle="C Language Coding"
+              allowedLanguages={session.fixedMcqs?.length ? ['c', 'python', 'java', 'javascript'] : undefined}
+              sectionTitle={session.fixedMcqs?.length ? 'Coding problems' : 'C Language Coding'}
               onSubmissionChange={saveCodingSubmission}
             />
           ) : sectionState?.kind === 'speaking' ? (
