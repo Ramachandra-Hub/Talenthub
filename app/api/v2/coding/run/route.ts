@@ -3,6 +3,7 @@ import { getDbService } from '@/lib/db/get-db-service';
 import { executeCode } from '@/lib/coding/execute';
 import { parseCodingRunRequest } from '@/lib/coding/parse-run-request';
 import { requireAuth } from '@/lib/server-auth';
+import { rateLimitInMemory } from '@/lib/rate-limit';
 import { auth } from '@/auth';
 import { useAwsStack } from '@/lib/aws/stack';
 import type { ExecuteResult } from '@/lib/coding/types';
@@ -55,6 +56,18 @@ export async function POST(request: Request) {
     }
 
     const { language, sourceCode, stdin } = parsed;
+
+    if (!rateLimitInMemory(`coding-run:${authResult.ctx.user.id}`, 30, 60_000).ok) {
+      return NextResponse.json({
+        stdout: '',
+        stderr: 'Too many runs in a minute. Wait a few seconds and try again.',
+        exitCode: 1,
+        runtimeMs: 0,
+        memoryKb: null,
+        engine: 'fallback',
+        unavailable: true,
+      });
+    }
 
     const result = await Promise.race([
       executeCode(language, sourceCode, stdin, { interactive: true }),

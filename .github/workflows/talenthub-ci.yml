@@ -9,6 +9,7 @@ on:
       - fix/roster-password-validation
       - fix/student-dashboard-onprem
       - fix/offline-production-fonts
+      - fix/roster-only-remote-exam
   pull_request:
     branches:
       - main

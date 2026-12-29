@@ -81,7 +81,7 @@ export function StudentExamsPortal() {
             Your examinations
           </h1>
           <p className="app-subtitle mt-4 text-white/90 max-w-2xl text-[15px] leading-relaxed border-l-2 border-cyan-300/50 pl-4">
-            Review your assigned paper, slot window, and instructions below. When your schedule opens,
+            Review your assigned paper, schedule, and instructions below. When your schedule opens,
             use <span className="font-semibold text-white">Start examination</span> to begin in one
             continuous session.
           </p>
@@ -181,7 +181,7 @@ export function StudentExamsPortal() {
               </p>
               <p className="text-sm text-slate-700 mt-2 leading-relaxed">
                 This page refreshes automatically every 15 seconds. You do not need to reload —
-                your examination will appear here when the examination cell publishes your slot.
+                your examination will appear here when the examination cell publishes it.
               </p>
             </Card>
           </div>
@@ -295,7 +295,7 @@ function FeaturedExamCard({
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2 mb-3">
               <span className="inline-flex items-center rounded-full border border-white/30 bg-white/15 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.12em] text-white">
-                {isLive ? (canStart ? 'Live now' : 'Published — awaiting slot') : 'Upcoming'}
+                {isLive ? (canStart ? 'Live now' : 'Published — opening soon') : 'Upcoming'}
               </span>
               {presentation.isElevateX ? (
                 <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-white/80">
@@ -355,7 +355,7 @@ function FeaturedExamCard({
         </section>
 
         {presentation.isElevateX || isElevateXModule(exam.module_key) ? (
-          <ElevateXLiveInfo showExamInstructions className="rounded-2xl" />
+          <ElevateXLiveInfo showExamInstructions hidePattern durationMinutes={exam.duration_minutes} className="rounded-2xl" />
         ) : null}
 
         <section>
@@ -406,7 +406,7 @@ function FeaturedExamCard({
           ) : (
             <div className="rounded-xl border border-slate-200 bg-slate-50/90 px-5 py-4">
               <p className="text-sm font-semibold text-[#0c2340]">
-                {isLive ? 'Waiting for your slot window' : 'Not yet open'}
+                {isLive ? 'Waiting for the examination window' : 'Not yet open'}
               </p>
               <p className="text-sm text-slate-600 mt-1.5 leading-relaxed">
                 {isLive

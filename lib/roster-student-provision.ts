@@ -119,8 +119,45 @@ export async function provisionStudentsFromSlotRoster(
       return;
     }
     const { generateRosterPassword } = await import('@/lib/roster-credentials');
-    const { hashPassword } = await import('@/lib/password');
-    const passwordHash = isPasswordHash(issued) ? issued : await hashPassword(issued);
+    const { hashRosterSecret } = await import('@/lib/password');
+    const passwordHash = isPasswordHash(issued) ? issued : await hashRosterSecret(issued);
+
+    // Fast path: store the existing hash directly instead of hashing a placeholder.
+    const legacyContact =
+      contactEmail && contactEmail !== authEmail && !usersByEmail.has(authEmail) && usersByEmail.has(contactEmail);
+    if (!legacyContact) {
+      try {
+        const { prisma } = await import('@/lib/prisma');
+        const account = await prisma.user.findFirst({
+          where: { OR: [{ email: authEmail }, { rollNumber: roll }] },
+          select: { id: true, adminUser: true },
+        });
+        if (account?.adminUser) {
+          result.errors.push(`${roll}: account belongs to an administrator`);
+          result.skipped += 1;
+          return;
+        }
+        const data = {
+          passwordHash,
+          rollNumber: roll,
+          fullName: student.student_name?.trim() || (account ? undefined : roll),
+          branch,
+          academicYear,
+          college: COLLEGE.shortName,
+          userRole: 'student',
+        };
+        if (account) {
+          await prisma.user.update({ where: { id: account.id }, data });
+          result.updated += 1;
+        } else {
+          await prisma.user.create({ data: { ...data, email: authEmail, subscriptionStatus: 'free' } });
+          result.created += 1;
+        }
+        return;
+      } catch (err) {
+        console.warn('[roster-provision] direct write failed:', err instanceof Error ? err.message : err);
+      }
+    }
     // Auth adapter hashes this value again, so never send a stored hash as the password.
     const password = isPasswordHash(issued) ? generateRosterPassword() : issued;
     const fullName = student.student_name?.trim() || roll;

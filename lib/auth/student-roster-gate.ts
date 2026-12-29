@@ -1,4 +1,6 @@
+import { createHmac, randomBytes } from 'node:crypto';
 import { prisma } from '@/lib/prisma';
+import { isScopedElevateXAttemptId } from '@/lib/elevatex';
 import { normalizeRoll } from '@/lib/exam-schedule-slots';
 import { studentAuthEmail, validatePassword } from '@/lib/college-auth';
 import { hashPassword, verifyPassword } from '@/lib/password';
@@ -34,6 +36,27 @@ function scheduleStillValid(schedule: {
   return true;
 }
 
+const VERIFIED_TTL_MS = 60_000;
+const MAX_HASHES_PER_ATTEMPT = 12;
+const memoStore = globalThis as typeof globalThis & {
+  __rosterVerified?: { key: Buffer; hits: Map<string, number> };
+};
+const memo = (memoStore.__rosterVerified ??= { key: randomBytes(32), hits: new Map<string, number>() });
+
+/** One sign-in checks the password twice; remember a successful match briefly. */
+async function matchesRosterHash(password: string, passwordHash: string): Promise<boolean> {
+  const id = createHmac('sha256', memo.key).update(passwordHash).update('\0').update(password).digest('hex');
+  const now = Date.now();
+  if ((memo.hits.get(id) ?? 0) > now) return true;
+  if (!(await verifyPassword(password, passwordHash))) return false;
+  if (memo.hits.size > 5000) {
+    for (const [k, exp] of memo.hits) if (exp <= now) memo.hits.delete(k);
+    if (memo.hits.size > 5000) memo.hits.clear();
+  }
+  memo.hits.set(id, Date.now() + VERIFIED_TTL_MS);
+  return true;
+}
+
 async function listCurrentRosterHits(rollNumber: string): Promise<RosterHit[]> {
   const variants = rollVariants(rollNumber);
   if (!variants.length) return [];
@@ -53,31 +76,78 @@ async function listCurrentRosterHits(rollNumber: string): Promise<RosterHit[]> {
     },
   });
 
-  const hits: RosterHit[] = [];
-  for (const entry of entries) {
-    const passwordHash = entry.password?.trim() ?? '';
-    if (!isPasswordHash(passwordHash)) continue;
+  const usable = entries.filter((entry) => isPasswordHash(entry.password?.trim() ?? ''));
+  if (!usable.length) return [];
 
-    if (entry.scheduleId) {
-      const schedule = await prisma.examSchedule.findUnique({
-        where: { id: entry.scheduleId },
-        select: { status: true, endsAt: true },
-      });
-      if (!scheduleStillValid(schedule)) continue;
+  // Validity follows the whole exam, so a credential works whichever slot is open.
+  const scheduleIds = usable.map((e) => e.scheduleId).filter((v): v is string => Boolean(v));
+  const requestIds = usable.map((e) => e.facultyExamRequestId).filter((v): v is string => Boolean(v));
+  const schedules =
+    scheduleIds.length || requestIds.length
+      ? await prisma.examSchedule.findMany({
+          where: { OR: [{ id: { in: scheduleIds } }, { facultyExamRequestId: { in: requestIds } }] },
+          select: { id: true, facultyExamRequestId: true, status: true, endsAt: true },
+        })
+      : [];
+
+  const scheduled: RosterHit[] = [];
+  const unscheduled: RosterHit[] = [];
+  // A student dropped mid-exam may sign back in to finish after the entry window closed.
+  let unfinished: Set<string> | null = null;
+  const finishable = async () => {
+    if (unfinished) return unfinished;
+    const rows = await prisma.testAttempt.findMany({
+      where: {
+        user: { rollNumber: { in: variants } },
+        status: 'in_progress',
+        completedAt: null,
+        scheduleId: { not: null },
+        testTitle: { startsWith: 'ElevateX' },
+        startedAt: { gte: new Date(Date.now() - 195 * 60_000) },
+      },
+      select: { id: true, scheduleId: true },
+    });
+    return (unfinished = new Set(rows.filter((r) => isScopedElevateXAttemptId(r.id)).map((r) => r.scheduleId!)));
+  };
+  for (const entry of usable) {
+    const related = schedules.filter(
+      (s) =>
+        s.id === entry.scheduleId ||
+        Boolean(entry.facultyExamRequestId && s.facultyExamRequestId === entry.facultyExamRequestId),
+    );
+    let current =
+      related.find((s) => s.id === entry.scheduleId && scheduleStillValid(s)) ??
+      related.find((s) => scheduleStillValid(s));
+    if (related.length && !current) {
+      const open = await finishable();
+      current = related.find((s) => open.has(s.id));
+      if (!current) continue;
     }
 
-    hits.push({
+    (current ? scheduled : unscheduled).push({
       rollNumber: entry.rollNumber,
       studentName: entry.studentName,
       department: entry.department,
       year: entry.year,
-      passwordHash,
-      scheduleId: entry.scheduleId,
+      passwordHash: entry.password!.trim(),
+      scheduleId: current?.id ?? entry.scheduleId,
       slotNumber: entry.slotNumber,
       facultyExamRequestId: entry.facultyExamRequestId,
     });
   }
-  return hits;
+  // Credentials for an exam with an open schedule are checked first.
+  return [...scheduled, ...unscheduled];
+}
+
+async function matchHits(hits: RosterHit[], password: string): Promise<RosterHit | null> {
+  const tried = new Set<string>();
+  for (const hit of hits) {
+    if (tried.has(hit.passwordHash)) continue;
+    if (tried.size >= MAX_HASHES_PER_ATTEMPT) break;
+    tried.add(hit.passwordHash);
+    if (await matchesRosterHash(password, hit.passwordHash)) return hit;
+  }
+  return null;
 }
 
 /** Newest current roster credential for this roll, or null when missing, revoked, or expired. */
@@ -90,23 +160,12 @@ export async function isRollOnExamRoster(rollNumber: string): Promise<boolean> {
   return Boolean(await findExamRosterHit(rollNumber));
 }
 
-async function matchCurrentRosterPassword(
-  rollNumber: string,
-  password: string,
-): Promise<RosterHit | null> {
-  const hits = await listCurrentRosterHits(rollNumber);
-  for (const hit of hits) {
-    if (await verifyPassword(password, hit.passwordHash)) return hit;
-  }
-  return null;
-}
-
 export async function verifyRosterPassword(
   rollNumber: string,
   password: string,
 ): Promise<RosterHit | null> {
   if (isRejectedSharedPassword(password)) return null;
-  return matchCurrentRosterPassword(rollNumber, password);
+  return matchHits(await listCurrentRosterHits(rollNumber), password);
 }
 
 /**
@@ -138,7 +197,7 @@ export async function ensureRosterStudentAccount(input: {
     return { error: 'That password is not valid. Use the password issued with your exam roster.' };
   }
 
-  const hit = await matchCurrentRosterPassword(rollNumber, input.password);
+  const hit = await matchHits(currentHits, input.password);
   if (!hit) {
     return { error: 'Incorrect roster password. Use the password issued with your exam roster.' };
   }

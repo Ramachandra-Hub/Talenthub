@@ -4,13 +4,13 @@ import {
   isScheduleWindowOpen,
   normalizeEndsAtForGoLive,
   resolveExamScheduleStatus,
-  scheduleMatchesStudent,
   scheduleStartMs,
   type ExamScheduleRow,
 } from '@/lib/exam-schedule';
 import { prisma } from '@/lib/prisma';
 import type { Prisma } from '@prisma/client';
 import { combineDateAndTimeIst, formatCollegeDateTime } from '@/lib/college-timezone';
+import { pickRosterSchedule } from '@/lib/exams/roster-window';
 
 /** Highest slot number accepted from rosters and schedules. Slots are optional — an exam may use one slot or many. */
 export const EXAM_SLOT_MAX = 32;
@@ -90,7 +90,21 @@ export function combineDateAndTime(dateStr: string, timeStr: string): string {
   return combineDateAndTimeIst(dateStr, timeStr);
 }
 
-export function parseScheduleSlotsJson(raw: unknown): ExamScheduleSlotInput[] {
+/** Rows written through the SQL adapter can hold JSON encoded as a string. */
+function decodeSlotsJson(raw: unknown): unknown {
+  let value = raw;
+  for (let i = 0; i < 2 && typeof value === 'string'; i += 1) {
+    try {
+      value = JSON.parse(value);
+    } catch {
+      return [];
+    }
+  }
+  return value;
+}
+
+export function parseScheduleSlotsJson(input: unknown): ExamScheduleSlotInput[] {
+  const raw = decodeSlotsJson(input);
   if (!Array.isArray(raw)) return [];
   const out: ExamScheduleSlotInput[] = [];
   for (const item of raw) {
@@ -372,7 +386,7 @@ export type RosterPersistResult = {
 };
 
 async function hashRosterPassword(password: string | undefined): Promise<string> {
-  const { hashPassword } = await import('@/lib/password');
+  const { hashRosterSecret } = await import('@/lib/password');
   const { isPasswordHash, rosterPasswordIssue } = await import('@/lib/roster-credentials');
   const value = password?.trim() ?? '';
   const issue = rosterPasswordIssue(value);
@@ -381,7 +395,7 @@ async function hashRosterPassword(password: string | undefined): Promise<string>
       `Roster password is ${issue}. Issue a unique password for every student before saving.`,
     );
   }
-  return isPasswordHash(value) ? value : hashPassword(value);
+  return isPasswordHash(value) ? value : hashRosterSecret(value);
 }
 
 async function replaceSlotRosterRows(
@@ -400,20 +414,20 @@ async function replaceSlotRosterRows(
     password: string;
   }> = [];
 
-  for (const slot of slots) {
-    for (const student of slot.roster) {
-      rows.push({
-        facultyExamRequestId: requestId,
-        slotNumber: slot.slot_number,
-        rollNumber: normalizeRoll(student.roll_number),
-        studentName: student.student_name ?? null,
-        email: student.email ?? null,
-        department: student.branch ?? null,
-        year: student.academic_year ?? null,
-        password: await hashRosterPassword(student.password),
-      });
-    }
-  }
+  const entries = slots.flatMap((slot) => slot.roster.map((student) => ({ slot, student })));
+  const hashes = await Promise.all(entries.map(({ student }) => hashRosterPassword(student.password)));
+  entries.forEach(({ slot, student }, index) => {
+    rows.push({
+      facultyExamRequestId: requestId,
+      slotNumber: slot.slot_number,
+      rollNumber: normalizeRoll(student.roll_number),
+      studentName: student.student_name ?? null,
+      email: student.email ?? null,
+      department: student.branch ?? null,
+      year: student.academic_year ?? null,
+      password: hashes[index]!,
+    });
+  });
 
   const imported = rows.length;
   if (imported === 0) {
@@ -496,7 +510,7 @@ export async function rebuildSlotsFromRosterEntries(
   const { data: entries, error } = await admin
     .from('exam_slot_roster_entries')
     .select(
-      'slot_number, roll_number, student_name, email, department, year, branch, academic_year, password',
+      'slot_number, roll_number, student_name, email, department, year, password',
     )
     .eq('faculty_exam_request_id', requestId)
     .order('slot_number');
@@ -507,8 +521,7 @@ export async function rebuildSlotsFromRosterEntries(
   const bySlot = new Map<number, ExamSlotRosterEntry[]>();
 
   for (const row of entries) {
-    const slotNum = Number(row.slot_number);
-    if (!Number.isFinite(slotNum)) continue;
+    const slotNum = isValidExamSlotNumber(row.slot_number) ? Number(row.slot_number) : 1;
     const list = bySlot.get(slotNum) ?? [];
     list.push({
       roll_number: normalizeRoll(String(row.roll_number)),
@@ -644,8 +657,7 @@ export async function findStudentSlotAssignment(
   if (!error && entries?.length) {
     for (const row of entries) {
       if (normalizeRoll(String(row.roll_number ?? '')) !== roll) continue;
-      const slotNum = Number(row.slot_number);
-      if (!Number.isFinite(slotNum)) continue;
+      const slotNum = isValidExamSlotNumber(row.slot_number) ? Number(row.slot_number) : 1;
       return {
         slot_number: Math.floor(slotNum),
         student_name: (row.student_name as string | null) ?? null,
@@ -693,14 +705,6 @@ export async function checkStudentSlotExamAccess(
       detail?: SlotAccessDetail;
     }
 > {
-  const { uses_slot_scheduling, slots } = await loadSlotsForRequest(
-    admin,
-    input.facultyExamRequestId,
-  );
-  if (!uses_slot_scheduling || slots.length === 0) {
-    return { allowed: false, code: 'NOT_LIVE', message: 'Slot schedule not configured.', schedule: null };
-  }
-
   const roll =
     normalizeRoll(input.rollNumber) ||
     normalizeRoll(rollNumberFromUser(input.email ?? '', input.metadata ?? null));
@@ -716,74 +720,34 @@ export async function checkStudentSlotExamAccess(
       allowed: false,
       code: 'SLOT_NOT_ASSIGNED',
       message:
-        'This examination is locked. Your roll number is not assigned to any slot. Contact your faculty or the examination cell.',
+        'This examination is locked. Your roll number is not on the roster. Contact your faculty or the examination cell.',
       schedule: input.schedules[0] ?? null,
     };
   }
 
-  const parsed = enrichScheduleSlots(slots);
-  const mySlot = parsed.find((s) => s.slot_number === assignment.slot_number);
-  const mySchedule =
-    input.schedules.find((s) => (s as ExamScheduleRow & { slot_number?: number }).slot_number === assignment.slot_number) ??
-    input.schedules.find((s) => s.title.includes(`Slot ${assignment.slot_number}`)) ??
-    null;
-
-  const detail: SlotAccessDetail = {
-    assigned_slot: assignment.slot_number,
-    slot_label: `Slot ${assignment.slot_number}`,
-    window_label: mySlot
-      ? `${mySlot.exam_date} · ${mySlot.start_time} – ${mySlot.end_time}`
-      : 'See examination schedule',
-  };
-
+  // Roster membership is enough; any open window of this exam admits the student.
+  const now = input.now ?? Date.now();
+  const related = input.schedules.filter(
+    (s) => !s.faculty_exam_request_id || s.faculty_exam_request_id === input.facultyExamRequestId,
+  );
+  const mySchedule = pickRosterSchedule(related, now);
   if (!mySchedule) {
     return {
       allowed: false,
       code: 'NOT_LIVE',
-      message: `Your slot is ${detail.slot_label} (${detail.window_label}). The schedule is not published yet — wait for the examination cell to go live.`,
+      message: 'The schedule is not published yet — wait for the examination cell to go live.',
       schedule: null,
-      detail,
     };
   }
-
-  const now = input.now ?? Date.now();
-
-  if (
-    !scheduleMatchesStudent(mySchedule, input.department, input.year)
-  ) {
-    return {
-      allowed: false,
-      code: 'SLOT_NOT_ASSIGNED',
-      message: 'This examination is not scheduled for your department or academic year.',
-      schedule: mySchedule,
-      detail,
-    };
-  }
-
   if (isScheduleWindowOpen(mySchedule, now)) {
-    return { allowed: true, schedule: mySchedule, detail };
+    return { allowed: true, schedule: mySchedule };
   }
-
-  const anyLive = input.schedules.filter((s) => isScheduleWindowOpen(s, now));
-  if (anyLive.length > 0) {
-    return {
-      allowed: false,
-      code: 'SLOT_WRONG_WINDOW',
-      message: `This examination is locked for your account. You are assigned to ${detail.slot_label} (${detail.window_label}). Another slot is live now — open the test only during your slot time.`,
-      schedule: mySchedule,
-      detail,
-    };
-  }
-
-  const start = mySlot ? formatCollegeDateTime(mySlot.starts_at) : '';
-  const end = mySlot ? formatCollegeDateTime(mySlot.ends_at) : '';
-
+  const start = formatCollegeDateTime(mySchedule.starts_at);
   return {
     allowed: false,
     code: 'NOT_LIVE',
-    message: `Your examination window (${detail.slot_label}) is ${detail.window_label}. ${start && end ? `Opens ${start} and closes ${end}.` : 'It is not live yet.'}`,
+    message: start ? `This examination is not open now. It is scheduled for ${start}.` : 'This examination is not live yet.',
     schedule: mySchedule,
-    detail,
   };
 }
 
@@ -1019,8 +983,7 @@ export async function goLiveAllConfiguredSlotSchedules(
   const slotNumbers: number[] = [];
 
   for (const row of related) {
-    const slotNum = scheduleSlotNumber(row);
-    if (slotNum == null) continue;
+    const slotNum = scheduleSlotNumber(row) ?? 1;
 
     const startsAtIso = String(row.starts_at ?? now);
     const normalizedEnd = normalizeEndsAtForGoLive(startsAtIso, row.ends_at ?? null);
@@ -1374,9 +1337,6 @@ export async function buildStudentSlotExamPortalNotices(
     if (!slotRequestIds.has(requestId)) continue;
 
     const related = byRequest.get(requestId) ?? [];
-    if (!related.some((s) => scheduleMatchesStudent(s, input.department, input.year))) {
-      continue;
-    }
 
     const assignment = await findStudentSlotAssignment(admin, requestId, roll);
     if (!assignment) continue;

@@ -65,5 +65,9 @@ export function parseCodingRunRequest(
         ? record.input
         : '';
 
+  if (sourceCode.length > 64_000 || stdin.length > 64_000) {
+    return { error: 'Program or input is too long (64 KB limit).' };
+  }
+
   return { language, sourceCode, stdin };
 }

@@ -1,6 +1,5 @@
 import type { DbServiceClient } from '@/lib/db/get-db-service';
 import { academicYearInList } from '@/lib/academic-year-match';
-import { prisma } from '@/lib/prisma';
 import { studentTakeUrlForTestId } from '@/lib/exam-builder/elevatex-exam';
 import { isElevateXTestId } from '@/lib/elevatex';
 import type { StudentEvaloraModule } from '@/lib/evalora/module-schedule';
@@ -10,66 +9,15 @@ import {
   type ExamScheduleRow,
   type StudentExamSchedule,
 } from '@/lib/exam-schedule';
-import {
-  findStudentSlotAssignment,
-  normalizeRoll,
-  parseScheduleSlotsJson,
-  scheduleSlotNumber,
-} from '@/lib/exam-schedule-slots';
+import { findStudentSlotAssignment } from '@/lib/exam-schedule-slots';
+import { loadRosterMemberships } from '@/lib/exams/roster-membership';
+import { pickRosterSchedule } from '@/lib/exams/roster-window';
 import { parseTargetStringArray } from '@/lib/targeting-parse';
 import {
   resolveStudentExamDescription,
   sanitizeStudentExamTopic,
   sanitizeStudentFacingText,
 } from '@/lib/placement/elevatex-exam-config';
-
-type StudentRosterRow = {
-  facultyExamRequestId: string | null;
-  scheduleId: string | null;
-  slotNumber: number | null;
-  studentName: string | null;
-  rollNumber: string;
-  department: string | null;
-  year: string | null;
-};
-
-async function loadRosterRowsForStudent(admin: DbServiceClient): Promise<StudentRosterRow[]> {
-  try {
-    return await prisma.examSlotRosterEntry.findMany({
-      select: {
-        facultyExamRequestId: true,
-        scheduleId: true,
-        slotNumber: true,
-        studentName: true,
-        rollNumber: true,
-        department: true,
-        year: true,
-      },
-    });
-  } catch (err) {
-    console.error('[student-portal] roster lookup failed', err);
-  }
-
-  const { data, error } = await admin
-    .from('exam_slot_roster_entries')
-    .select(
-      'faculty_exam_request_id, schedule_id, slot_number, student_name, roll_number, department, year',
-    );
-  if (error) {
-    console.error('[student-portal] roster query failed', error.message);
-    return [];
-  }
-
-  return (data ?? []).map((row) => ({
-    facultyExamRequestId: row.faculty_exam_request_id ? String(row.faculty_exam_request_id) : null,
-    scheduleId: row.schedule_id ? String(row.schedule_id) : null,
-    slotNumber: row.slot_number == null ? null : Number(row.slot_number),
-    studentName: (row.student_name as string | null) ?? null,
-    rollNumber: String(row.roll_number ?? ''),
-    department: (row.department as string | null) ?? null,
-    year: (row.year as string | null) ?? null,
-  }));
-}
 
 export type ApprovedExamRequest = {
   id: string;
@@ -85,78 +33,26 @@ export type ApprovedExamRequest = {
   uses_slot_scheduling?: boolean;
 };
 
-/** Load every slot assignment for this roll (DB roster + JSON fallback). */
+export type StudentRosterAssignments = Map<
+  string,
+  { slot_number: number; student_name: string | null; branch?: string; year?: string }
+>;
+
+/** Every exam whose roster contains this roll. The slot value is informational only. */
 export async function loadStudentSlotAssignmentsByRoll(
-  admin: DbServiceClient,
+  _admin: DbServiceClient,
   rollNumber: string,
-): Promise<
-  Map<string, { slot_number: number; student_name: string | null; branch?: string; year?: string }>
-> {
-  const roll = normalizeRoll(rollNumber);
-  const out = new Map<
-    string,
-    { slot_number: number; student_name: string | null; branch?: string; year?: string }
-  >();
-  if (!roll) return out;
-
-  const entries = await loadRosterRowsForStudent(admin);
-  const missingScheduleIds = [
-    ...new Set(
-      entries
-        .filter((row) => !row.facultyExamRequestId && row.scheduleId)
-        .map((row) => String(row.scheduleId)),
-    ),
-  ];
-  const schedulesById = new Map<string, { facultyExamRequestId: string | null; slotNumber: number | null }>();
-  if (missingScheduleIds.length) {
-    const schedules = await prisma.examSchedule.findMany({
-      where: { id: { in: missingScheduleIds } },
-      select: { id: true, facultyExamRequestId: true, slotNumber: true },
-    });
-    for (const schedule of schedules) {
-      schedulesById.set(schedule.id, {
-        facultyExamRequestId: schedule.facultyExamRequestId,
-        slotNumber: schedule.slotNumber,
-      });
-    }
-  }
-
-  for (const row of entries) {
-    if (normalizeRoll(String(row.rollNumber ?? '')) !== roll) continue;
-    const schedule = row.scheduleId ? schedulesById.get(String(row.scheduleId)) : undefined;
-    const requestId = String(row.facultyExamRequestId ?? schedule?.facultyExamRequestId ?? '');
-    const slotNum = Number(row.slotNumber ?? schedule?.slotNumber);
-    if (!requestId || !Number.isFinite(slotNum)) continue;
-    out.set(requestId, {
-      slot_number: Math.floor(slotNum),
+): Promise<StudentRosterAssignments> {
+  const out: StudentRosterAssignments = new Map();
+  for (const row of await loadRosterMemberships(rollNumber)) {
+    if (!row.requestId || out.has(row.requestId)) continue;
+    out.set(row.requestId, {
+      slot_number: row.slotNumber ?? 1,
       student_name: row.studentName ?? null,
       branch: row.department ?? undefined,
       year: row.year ?? undefined,
     });
   }
-
-  const { data: requests } = await admin
-    .from('faculty_exam_requests')
-    .select('id, schedule_slots_json, uses_slot_scheduling')
-    .eq('status', 'approved');
-
-  for (const req of requests ?? []) {
-    const requestId = String(req.id);
-    if (out.has(requestId)) continue;
-    const slots = parseScheduleSlotsJson(req.schedule_slots_json);
-    for (const slot of slots) {
-      const hit = slot.roster.find((r) => normalizeRoll(r.roll_number) === roll);
-      if (!hit) continue;
-      out.set(requestId, {
-        slot_number: slot.slot_number,
-        student_name: hit.student_name ?? null,
-        branch: hit.branch,
-        year: hit.academic_year,
-      });
-      break;
-    }
-  }
-
   return out;
 }
 
@@ -194,11 +90,8 @@ export function yearAllowedForRosterStudent(
   return academicYearInList(effectiveYear, years);
 }
 
-/** One published faculty exam per student — prefer their slot and live over upcoming. */
-export function dedupeFacultyExamSchedules(
-  exams: StudentExamSchedule[],
-  studentSlotByRequestId?: Map<string, number>,
-): StudentExamSchedule[] {
+/** One published faculty exam per student — prefer open over upcoming. */
+export function dedupeFacultyExamSchedules(exams: StudentExamSchedule[]): StudentExamSchedule[] {
   const byKey = new Map<string, StudentExamSchedule>();
 
   const rank = (exam: StudentExamSchedule): number => {
@@ -211,13 +104,6 @@ export function dedupeFacultyExamSchedules(
   for (const exam of exams) {
     const reqId = exam.faculty_exam_request_id;
     const key = reqId ? `req:${reqId}` : `test:${exam.test_id}`;
-
-    if (reqId && studentSlotByRequestId?.has(reqId)) {
-      const assignedSlot = studentSlotByRequestId.get(reqId)!;
-      const slot = scheduleSlotNumber(exam);
-      const titleMatchesSlot = exam.title.toLowerCase().includes(`slot ${assignedSlot}`);
-      if (slot !== assignedSlot && !titleMatchesSlot) continue;
-    }
 
     const prev = byKey.get(key);
     if (!prev || rank(exam) > rank(prev)) {
@@ -280,6 +166,7 @@ export async function buildRosterFirstStudentExams(input: {
   year: string | null;
   extras: Map<string, { duration_minutes?: number; topic?: string | null }>;
   now?: number;
+  assignments?: StudentRosterAssignments;
 }): Promise<{
   facultyLive: StudentExamSchedule[];
   facultyUpcoming: StudentExamSchedule[];
@@ -287,65 +174,53 @@ export async function buildRosterFirstStudentExams(input: {
   evaloraUpcoming: StudentEvaloraModule[];
 }> {
   const now = input.now ?? Date.now();
-  const assignments = await loadStudentSlotAssignmentsByRoll(input.admin, input.rollNumber);
+  const assignments =
+    input.assignments ?? (await loadStudentSlotAssignmentsByRoll(input.admin, input.rollNumber));
 
-  const facultyLive: StudentExamSchedule[] = [];
-  const facultyUpcoming: StudentExamSchedule[] = [];
-  const seenTestLive = new Set<string>();
+  const cards: Array<{ card: StudentExamSchedule; testKey: string; created: number }> = [];
 
-  for (const [requestId, assignment] of assignments) {
+  for (const requestId of assignments.keys()) {
     const request = input.approvedRequests.find((r) => String(r.id) === requestId);
     if (!request?.published_test_id) continue;
 
     const related = input.schedules.filter(
       (s) => String(s.faculty_exam_request_id ?? '') === requestId,
     );
-    let mySchedule =
-      related.find((s) => scheduleSlotNumber(s) === assignment.slot_number) ?? null;
-
-    if (!mySchedule) {
-      mySchedule =
-        related.find((s) =>
-          s.title.toLowerCase().includes(`slot ${assignment.slot_number}`),
-        ) ?? null;
-    }
-
-    if (!mySchedule && related.length === 1) {
-      mySchedule = related[0] ?? null;
-    }
-
+    const mySchedule = pickRosterSchedule(related, now);
     if (!mySchedule) continue;
 
     const visibility = portalVisibilityForSchedule(mySchedule, now);
     if (visibility === 'hidden') continue;
 
-    const meta = input.extras.get(requestId);
     const card = buildStudentExamScheduleCard(
       mySchedule,
       request,
       visibility,
-      meta,
+      input.extras.get(requestId),
       input.department,
     );
-
-    const testKey = String(request.published_test_id);
-    if (visibility === 'live') {
-      if (!seenTestLive.has(testKey)) {
-        facultyLive.push(card);
-        seenTestLive.add(testKey);
-      }
-    } else {
-      facultyUpcoming.push(card);
-    }
+    card.slot_number = null;
+    if (/^\d+ students · max \d+$/.test(card.notice ?? '')) card.notice = null;
+    cards.push({
+      card,
+      testKey: String(request.published_test_id),
+      created: new Date(mySchedule.created_at ?? 0).getTime() || 0,
+    });
   }
 
-  const slotMap = new Map(
-    [...assignments.entries()].map(([reqId, a]) => [reqId, a.slot_number] as const),
-  );
+  // One live card per test; prefer an open window, then the newest exam.
+  const rank = (c: StudentExamSchedule) => (isScheduleWindowOpen(c, now) ? 1 : 0);
+  cards.sort((a, b) => rank(b.card) - rank(a.card) || b.created - a.created);
+  const liveByTest = new Map<string, StudentExamSchedule>();
+  for (const c of cards) {
+    if (c.card.kind === 'live' && !liveByTest.has(c.testKey)) liveByTest.set(c.testKey, c.card);
+  }
 
   return {
-    facultyLive: dedupeFacultyExamSchedules(facultyLive, slotMap),
-    facultyUpcoming: dedupeFacultyExamSchedules(facultyUpcoming, slotMap),
+    facultyLive: Array.from(liveByTest.values()),
+    facultyUpcoming: dedupeFacultyExamSchedules(
+      cards.filter((c) => c.card.kind !== 'live').map((c) => c.card),
+    ),
     evaloraLive: [],
     evaloraUpcoming: [],
   };

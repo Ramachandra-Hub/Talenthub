@@ -39,12 +39,20 @@ function paperSectionsFromDescription(
     ];
   }
 
-  return parts.map((part, index) => {
+  return parts.map((raw, index) => {
+    const technical = raw.startsWith('Technical: ');
+    const part = technical ? raw.slice('Technical: '.length) : raw;
     const lower = part.toLowerCase();
     let icon = '📋';
     let title = `Section ${index + 1}`;
 
-    if (lower.includes('mcq') || lower.includes('multiple')) {
+    if (technical && !lower.includes('mcq')) {
+      icon = '🛠️';
+      title = 'Technical coding';
+    } else if (lower === 'iq') {
+      icon = '🔮';
+      title = 'IQ';
+    } else if (lower.includes('mcq') || lower.includes('multiple')) {
       icon = '🛠️';
       title = 'Technical — MCQ';
     } else if (lower.includes('coding') || lower.includes('problem')) {
@@ -76,8 +84,8 @@ export function buildStudentExamPresentation(
   const description = resolveStudentExamDescription(exam.description, null, department);
 
   const overview = isElevateX
-    ? `This ElevateX assessment is conducted by the ${COLLEGE.departmentTitle} to evaluate your C programming fundamentals and practical coding ability. Your attempt is time-bound, auto-graded where applicable, and linked to your roll number for official reporting.`
-    : `This examination has been published by your department and approved by the examination cell. It is visible here because your roll number, branch, and academic year match the scheduled roster. Please read the schedule and instructions below before you begin.`;
+    ? `This ElevateX assessment is conducted by the ${COLLEGE.departmentTitle} to evaluate the skills covered in the sections below. Your attempt is time-bound, auto-graded where applicable, and linked to your roll number for official reporting.`
+    : `This examination has been published by your department and approved by the examination cell. It is visible here because your roll number is on the roster. Please read the schedule and instructions below before you begin.`;
 
   const scheduleLines: string[] = [];
   if (exam.slot_number) {
@@ -91,7 +99,7 @@ export function buildStudentExamPresentation(
     scheduleLines.push(`Closes: ${formatCollegeDateTime(exam.ends_at)}`);
   }
   if (exam.duration_minutes) {
-    scheduleLines.push(`Duration: ${exam.duration_minutes} minutes (as configured by faculty)`);
+    scheduleLines.push(`Duration: ${exam.duration_minutes} minutes (one attempt)`);
   }
 
   const guidelines = [
@@ -99,7 +107,7 @@ export function buildStudentExamPresentation(
     'Confirm your department and year match your college records before starting.',
     'Use a laptop or desktop with a stable internet connection — avoid mobile browsers if possible.',
     'Do not refresh, navigate away, or open duplicate tabs once the examination has started.',
-    'The Start examination control appears only when your slot window is officially open.',
+    'The Start examination control appears only when the examination window is officially open.',
     'Contact your department coordinator immediately if you cannot see your assigned paper.',
   ];
 

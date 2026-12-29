@@ -224,8 +224,8 @@ export async function POST(request: NextRequest) {
       message: usesSlotScheduling
         ? configuredSlotCount > 0
           ? isElevateX
-            ? `ElevateX published with ${configuredSlotCount} live slot(s). Students see the exam on their portal and can start only during their roster slot (by roll number).`
-            : `Exam published with ${configuredSlotCount} live slot(s). Students on each slot roster see it on their portal during that slot time.`
+            ? `ElevateX published. Every roll number on the roster can open it during the exam window.`
+            : `Exam published. Every roll number on the roster can open it during the exam window.`
           : isElevateX
             ? 'ElevateX published. Configure Slot 1 with date, time, and roster, then publish again.'
             : 'Exam published. Complete slot date, time, and roster before students can take it.'

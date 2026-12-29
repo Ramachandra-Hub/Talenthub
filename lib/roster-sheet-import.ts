@@ -231,11 +231,8 @@ export function buildSlotRosterImport(
     let slotNumber: number | null = null;
     if (options.mode === 'slot_column') {
       slotNumber = normalizeSlotNumber(readMappedCell(row, sheet.headers, mapping.slot_number) ?? '');
-      if (slotNumber == null) {
-        skipped += 1;
-        warnings.push(`Skipped ${entry.roll_number}: missing or invalid slot number.`);
-        continue;
-      }
+      // Slots are optional: a missing or unreadable value never drops a student.
+      slotNumber ??= options.targetSlot ?? 1;
     } else {
       slotNumber = options.targetSlot ?? null;
       if (slotNumber == null) {
@@ -243,13 +240,13 @@ export function buildSlotRosterImport(
       }
     }
 
-    const seen = seenBySlot.get(slotNumber) ?? new Set<string>();
+    const seen = seenBySlot.get(0) ?? new Set<string>();
     if (seen.has(entry.roll_number)) {
       skipped += 1;
       continue;
     }
     seen.add(entry.roll_number);
-    seenBySlot.set(slotNumber, seen);
+    seenBySlot.set(0, seen);
 
     const list = bySlot.get(slotNumber) ?? [];
     list.push(entry);

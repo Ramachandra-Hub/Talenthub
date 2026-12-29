@@ -12,32 +12,32 @@ import {
   PLACEMENT_TOTAL_MARKS,
   PLACEMENT_TOTAL_SEC,
   SPEAKING_TASKS,
-  defaultTechnicalFormatForDepartment,
   describeTechnicalSection,
   findDepartment,
   computePlacementExamTotals,
   getActivePlacementSections,
 } from '@/lib/placement/config';
 import { computePlacementScorecard } from '@/lib/placement/scoring';
-import { fetchElevateXAttemptStatus, getElevateXTestId } from '@/lib/placement/elevatex-attempt';
+import {
+  currentElevateXScheduleId,
+  fetchElevateXAttemptStatus,
+  getElevateXTestId,
+  saveElevateXProgress,
+  sessionFromStatus,
+  submitElevateXAttempt,
+} from '@/lib/placement/elevatex-attempt';
 import { encodeElevateXScorecardAnswers } from '@/lib/placement/scorecard-payload';
 import { ELEVATEX_SERVER_PROGRESS_INTERVAL_MS } from '@/lib/exam-v2/progress-intervals';
 import {
+  clearAttemptDraft,
   clearPlacementDrafts,
   clearPlacementProctorSessionId,
-  consumePlacementSessionHandoff,
-  getPlacementCompletedAttemptId,
-  loadCandidateDraft,
+  loadAttemptDraft,
   loadPlacementProctorSessionId,
-  loadSession,
-  repairPlacementSession,
+  saveAttemptDraft,
   activePlacementSectionsForSession,
   deriveGlobalTimeLeftSec,
-  markPlacementCompleted,
-  saveScorecardForAttempt,
 } from '@/lib/placement/session';
-import { recordDashboardAttempt } from '@/lib/record-dashboard-attempt';
-import { fetchWithSession } from '@/lib/client-auth';
 import type {
   PlacementCodingSubmission,
   PlacementMcqAnswerMap,
@@ -51,27 +51,23 @@ import { PlacementCodingSection } from '@/components/placement/placement-coding-
 import { PlacementTechnicalSection } from '@/components/placement/placement-technical-section';
 import { ExamProctorPanel } from '@/components/proctor/exam-proctor-panel';
 import { useExamProctoring } from '@/hooks/use-exam-proctoring';
-import { getExamViolations, mergeExamViolations } from '@/lib/exam-v2/proctoring';
-import type { ProctorSummary } from '@/lib/exam-v2/proctoring-config';
+import {
+  countCountableExamViolations,
+  createProctorSessionId,
+  getExamViolations,
+  mergeExamViolations,
+} from '@/lib/exam-v2/proctoring';
+import { PROCTOR_MAX_VIOLATIONS, type ProctorSummary } from '@/lib/exam-v2/proctoring-config';
 
-async function restorePlacementProctorViolations(sessionId: string, testId: string): Promise<void> {
-  try {
-    const res = await fetchWithSession(
-      `/api/student/test-attempts/open?testId=${encodeURIComponent(testId)}`,
-    );
-    if (!res.ok) return;
-    const json = (await res.json()) as {
-      openAttempt?: { answers?: Record<string, unknown> } | null;
-    };
-    const proctor = json.openAttempt?.answers?.__proctor as
-      | { violations?: Array<{ type: string; at: string }> }
-      | undefined;
-    if (proctor?.violations?.length) {
-      mergeExamViolations(sessionId, proctor.violations);
-    }
-  } catch {
-    /* sessionStorage violations still apply */
-  }
+function proctorSnapshot(sessionId: string, submitReason = '', autoSubmitted = false): ProctorSummary {
+  const events = sessionId ? getExamViolations(sessionId) : [];
+  return {
+    sessionId,
+    violationCount: countCountableExamViolations(events).violationCount,
+    autoSubmitted,
+    submitReason,
+    violations: events.map((v) => ({ type: v.type, at: v.at })),
+  } as ProctorSummary;
 }
 
 function formatHms(totalSec: number): string {
@@ -98,7 +94,12 @@ export default function PlacementTakePage() {
   const [submitOnLoad, setSubmitOnLoad] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
+  const [locked, setLocked] = useState(false);
+  const [signedOut, setSignedOut] = useState(false);
   const submitGuardRef = useRef(false);
+  const retryTimerRef = useRef<number | null>(null);
+  const reasonRef = useRef<'manual' | 'timeout'>('manual');
+  const finalRef = useRef(false);
   const liveAttemptIdRef = useRef('');
   const progressInFlightRef = useRef(false);
   const proctorSessionIdRef = useRef('');
@@ -127,110 +128,75 @@ export default function PlacementTakePage() {
     requireCamera: true,
     videoRef: proctorVideoRef,
     attemptIdRef: liveAttemptIdRef,
-    onMaxViolations: ({ violationCount: count }) => {
-      proctorSummaryRef.current = {
-        sessionId: proctorSessionId,
-        violationCount: count,
-        autoSubmitted: true,
-        submitReason: 'proctor_violations',
-        violations: getExamViolations(proctorSessionId).map((v) => ({
-          type: v.type,
-          at: v.at,
-        })),
-      };
+    onMaxViolations: () => {
+      proctorSummaryRef.current = proctorSnapshot(proctorSessionIdRef.current || proctorSessionId, 'proctor_violations', true);
       setShowSubmitConfirm(false);
       void handleSubmitRef.current('timeout');
     },
   });
 
-  // Hydrate session and block repeat attempts.
+  // Hydrate from the server, resuming this device's answers for the same attempt.
   useEffect(() => {
     let cancelled = false;
 
     const run = async () => {
-      const draft = loadCandidateDraft();
-      const hallTicket = draft?.hallTicket ?? '';
-      const status = await fetchElevateXAttemptStatus(hallTicket || undefined);
+      const status = await fetchElevateXAttemptStatus();
       if (cancelled) return;
 
       if (status.statusError) {
-        setLoadError('Could not verify your ElevateX session. Check your connection and try again.');
+        setSignedOut(Boolean(status.signedOut));
+        setLoadError(
+          status.signedOut
+            ? 'Your sign-in expired. Sign in again on this same browser to continue your exam.'
+            : 'Could not reach the exam server. Your answers are saved on this device. Check your connection and try again.',
+        );
         setHydrated(true);
         return;
       }
 
-      const localCompletedId = hallTicket ? getPlacementCompletedAttemptId(hallTicket) : null;
-      const completedAttemptId =
-        status.completed && status.attemptId ? status.attemptId : localCompletedId;
-
-      if (completedAttemptId) {
-        clearPlacementDrafts(hallTicket || undefined);
+      if (status.completed && status.attemptId) {
+        clearAttemptDraft(status.attemptId);
         setBlocked(true);
-        router.replace(`/placement/result/${completedAttemptId}`);
+        router.replace(`/placement/result/${status.attemptId}`);
         return;
       }
 
-      if (status.examWindowOpen !== true || !hallTicket) {
-        router.replace('/exams');
-        return;
-      }
-      const loaded = loadSession();
-      if (
-        !loaded ||
-        loaded.candidate.scheduleId !== new URLSearchParams(window.location.search).get('scheduleId') ||
-        loaded.submitted ||
-        (hallTicket && loaded.candidate.hallTicket !== hallTicket)
-      ) {
+      const loaded = sessionFromStatus(status);
+      if (!loaded || !status.attemptId) {
         router.replace('/exams');
         return;
       }
 
-      const authoritativeFormat =
-        status.technicalFormat ??
-        loaded.candidate.technicalFormat ??
-        defaultTechnicalFormatForDepartment(loaded.candidate.departmentId);
-      const syncedSession = repairPlacementSession({
-        ...loaded,
-        programmingProblemBank:
-          status.programmingProblems?.length
-            ? status.programmingProblems
-            : loaded.programmingProblemBank,
-        activeSectionIds:
-          status.enabledSections?.length ? status.enabledSections : loaded.activeSectionIds,
-        candidate: {
-          ...loaded.candidate,
-          technicalFormat: authoritativeFormat,
-          enabledSections: status.enabledSections ?? loaded.candidate.enabledSections,
-          examTotalMarks: status.examTotalMarks ?? loaded.candidate.examTotalMarks,
-          examDurationSec: status.examDurationSec ?? loaded.candidate.examDurationSec,
-          programmingDefaultLanguage:
-            status.programmingDefaultLanguage ?? loaded.candidate.programmingDefaultLanguage,
-        },
-      });
+      const expired = deriveGlobalTimeLeftSec(loaded) <= 0;
+      // Without any trace of this device, send the student through camera consent first.
+      if (!expired && !loaded.pendingSubmit && !status.proctor?.autoSubmitted && !loadPlacementProctorSessionId() && !loadAttemptDraft(status.attemptId)) {
+        router.replace(`/placement/assessment?scheduleId=${encodeURIComponent(currentElevateXScheduleId())}`);
+        return;
+      }
 
-      consumePlacementSessionHandoff();
+      const proctorId =
+        loaded.proctorSessionId ||
+        status.proctor?.sessionId ||
+        loadPlacementProctorSessionId() ||
+        createProctorSessionId(getElevateXTestId(), status.candidate?.userId);
+      if (status.proctor?.violations.length) mergeExamViolations(proctorId, status.proctor.violations);
+      liveAttemptIdRef.current = status.attemptId;
+      proctorSessionIdRef.current = proctorId;
+      sessionRef.current = { ...loaded, proctorSessionId: proctorId };
+      setSession(sessionRef.current);
 
-      if (deriveGlobalTimeLeftSec(syncedSession) <= 0) {
-        setSession(syncedSession);
-        setHydrated(true);
+      const { violationCount: restored } = countCountableExamViolations(getExamViolations(proctorId));
+      const forced = status.proctor?.autoSubmitted || loaded.pendingSubmit === 'proctor' || restored >= PROCTOR_MAX_VIOLATIONS;
+      if (forced) proctorSummaryRef.current = proctorSnapshot(proctorId, 'proctor_violations', true);
+      if (forced || expired || loaded.pendingSubmit) {
+        reasonRef.current = forced || expired || loaded.pendingSubmit === 'timeout' ? 'timeout' : 'manual';
+        setLocked(true);
+        setShowSubmitConfirm(true);
         setSubmitOnLoad(true);
-        const storedProctor = loadPlacementProctorSessionId();
-        if (storedProctor) {
-          await restorePlacementProctorViolations(storedProctor, elevateXTestId);
-          setProctorSessionId(storedProctor);
-          setProctorReady(true);
-        }
-        return;
       }
-
-      setSession(syncedSession);
+      setProctorSessionId(proctorId);
+      setProctorReady(true);
       setHydrated(true);
-      const storedProctor = loadPlacementProctorSessionId();
-      if (storedProctor) {
-        await restorePlacementProctorViolations(storedProctor, elevateXTestId);
-        setProctorSessionId(storedProctor);
-        setProctorReady(true);
-      }
     };
 
     void run();
@@ -244,100 +210,78 @@ export default function PlacementTakePage() {
   }, [session]);
 
   useEffect(() => {
-    proctorSessionIdRef.current = proctorSessionId;
+    if (proctorSessionId) proctorSessionIdRef.current = proctorSessionId;
   }, [proctorSessionId]);
+
+  // Keep answers on this device whenever they change (not on every timer tick).
+  const draftStates = session?.sectionStates;
+  const draftIndex = session?.currentSectionIndex;
+  useEffect(() => {
+    if (!hydrated || !draftStates) return;
+    const id = window.setTimeout(() => {
+      if (sessionRef.current && !finalRef.current) saveAttemptDraft(sessionRef.current);
+    }, 300);
+    return () => window.clearTimeout(id);
+  }, [hydrated, draftStates, draftIndex]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    const flush = () => {
+      if (sessionRef.current && !finalRef.current) saveAttemptDraft(sessionRef.current);
+    };
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', flush);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      document.removeEventListener('visibilitychange', flush);
+      if (retryTimerRef.current) window.clearTimeout(retryTimerRef.current);
+    };
+  }, [hydrated]);
 
   // Report in-progress attempt so admin live leaderboard shows students writing.
   useEffect(() => {
-    if (!hydrated || !session || session.submitted) return;
+    if (!hydrated || !liveAttemptIdRef.current) return;
 
     const reportProgress = async () => {
-      if (progressInFlightRef.current) return;
+      const current = sessionRef.current;
+      if (progressInFlightRef.current || finalRef.current || !current) return;
       progressInFlightRef.current = true;
       try {
-        const current = sessionRef.current;
-        if (!current || current.submitted) return;
-
-        const user = await (async () => {
-          const { getClientUser } = await import('@/lib/client-auth');
-          return getClientUser();
-        })();
-        if (!user?.id) return;
-
         let scorePercent = 0;
         try {
           scorePercent = computePlacementScorecard(current).percentage;
         } catch {
           scorePercent = 0;
         }
-
-        const dept = findDepartment(current.candidate.departmentId);
-        const elapsedSec = Math.max(
-          0,
-          PLACEMENT_TOTAL_SEC - deriveGlobalTimeLeftSec(current),
-        );
-        const activeProctorSession = proctorSessionIdRef.current;
-        const violations = activeProctorSession ? getExamViolations(activeProctorSession) : [];
-        const accessBranch = dept?.name ?? current.candidate.departmentId;
-        const accessRollNumber = current.candidate.hallTicket;
-
-        const res = await fetchWithSession('/api/student/test-attempts/progress', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            testId: elevateXTestId,
-            testName: `ElevateX · ${dept?.name ?? 'Department'}`,
-            scorePercent,
-            elapsedSec,
-            startedAtIso: current.candidate.startedAt,
-            attemptId: liveAttemptIdRef.current || undefined,
-            accessBranch,
-            accessYear: '',
-            accessRollNumber,
-            proctorSessionId: activeProctorSession || undefined,
-            proctorViolationCount: violations.length,
-            answers: {
-              __placement: {
-                globalTimeLeftSec: deriveGlobalTimeLeftSec(current),
-                currentSectionIndex: current.currentSectionIndex,
-                partialScorePercent: scorePercent,
-              },
-              __proctor: {
-                sessionId: activeProctorSession,
-                violationCount: violations.length,
-                violations: violations.map((v) => ({ type: v.type, at: v.at })),
-              },
-            },
-          }),
+        const forced = Boolean(proctorSummaryRef.current);
+        const result = await saveElevateXProgress({
+          attemptId: liveAttemptIdRef.current,
+          scorePercent,
+          currentSectionIndex: current.currentSectionIndex,
+          proctor: proctorSnapshot(proctorSessionIdRef.current, forced ? 'proctor_violations' : '', forced),
         });
-        if (res.status === 409) {
-          const json = (await res.json()) as { attemptId?: string };
-          if (json.attemptId) {
-            markPlacementCompleted(current.candidate.hallTicket, json.attemptId);
-            setBlocked(true);
-            router.replace(`/placement/result/${json.attemptId}`);
-          }
-          return;
+        if (result.completed && !submitGuardRef.current) {
+          finalRef.current = true;
+          clearAttemptDraft(liveAttemptIdRef.current);
+          setBlocked(true);
+          router.replace(`/placement/result/${liveAttemptIdRef.current}`);
         }
-        if (!res.ok) return;
-
-        const json = (await res.json()) as { id?: string; throttled?: boolean };
-        if (json.throttled) return;
-        if (json.id) liveAttemptIdRef.current = String(json.id);
-      } catch {
-        /* offline — local session still saved */
       } finally {
         progressInFlightRef.current = false;
       }
     };
 
-    void reportProgress();
-    const interval = window.setInterval(
-      () => void reportProgress(),
-      ELEVATEX_SERVER_PROGRESS_INTERVAL_MS,
-    );
-    return () => window.clearInterval(interval);
-  }, [hydrated, session, elevateXTestId]);
+    let interval: number | undefined;
+    // Jitter spreads hundreds of heartbeats across the interval.
+    const first = window.setTimeout(() => {
+      void reportProgress();
+      interval = window.setInterval(() => void reportProgress(), ELEVATEX_SERVER_PROGRESS_INTERVAL_MS);
+    }, 1000 + Math.random() * 8000);
+    return () => {
+      window.clearTimeout(first);
+      if (interval) window.clearInterval(interval);
+    };
+  }, [hydrated, router]);
 
   // Disable copy / paste on the take page.
   useEffect(() => {
@@ -370,150 +314,68 @@ export default function PlacementTakePage() {
     return activeSections[session.currentSectionIndex] ?? null;
   }, [session, activeSections]);
 
-  const restoreSubmitAfterFailure = useCallback((message: string) => {
+  const restoreSubmitAfterFailure = useCallback((message: string, retryLater: boolean) => {
     submitGuardRef.current = false;
     setSubmitting(false);
-    setSession((prev) => {
-      if (!prev) return prev;
-      const restored = { ...prev, submitted: false };
-      sessionRef.current = restored;
-      return restored;
-    });
     setSubmitError(message);
+    setLocked(true);
+    setShowSubmitConfirm(true);
+    if (retryLater) {
+      retryTimerRef.current = window.setTimeout(
+        () => void handleSubmitRef.current(reasonRef.current),
+        10_000 + Math.random() * 10_000,
+      );
+    }
   }, []);
 
   const handleSubmit = useCallback(
-    async (reason: 'manual' | 'timeout') => {
-      if (!session || submitGuardRef.current) return;
+    async (requested: 'manual' | 'timeout') => {
+      const current = sessionRef.current ?? session;
+      if (!current || submitGuardRef.current || finalRef.current) return;
       submitGuardRef.current = true;
+      if (retryTimerRef.current) window.clearTimeout(retryTimerRef.current);
+      const reason = current.pendingSubmit ? reasonRef.current : requested;
+      reasonRef.current = reason;
       setSubmitting(true);
       setSubmitError(null);
-      sessionRef.current = { ...session, submitted: true };
-      setSession((prev) => (prev ? { ...prev, submitted: true } : prev));
+      setSignedOut(false);
+      const forced = proctorSummaryRef.current;
+      if (reason === 'timeout' || forced) {
+        setLocked(true);
+        setShowSubmitConfirm(true);
+      }
+      const frozen: PlacementSession = {
+        ...current,
+        submitted: true,
+        pendingSubmit: forced ? 'proctor' : reason,
+      };
+      sessionRef.current = frozen;
+      saveAttemptDraft(frozen);
+      setSession(frozen);
 
       try {
-        const scorecard = computePlacementScorecard(session);
-        const dept = findDepartment(scorecard.candidate.departmentId);
-        const isProctorAuto =
-          reason === 'timeout' && Boolean(proctorSummaryRef.current);
-        const testName = `ElevateX · ${dept?.name ?? 'Department'}${
-          isProctorAuto ? ' (auto-submit)' : reason === 'timeout' ? ' (time up)' : ''
-        }`;
-
-        const submitReason =
-          reason === 'timeout' && proctorSummaryRef.current ? 'proctor_violations' : reason;
-        const proctorSummary =
-          proctorSummaryRef.current ??
-          (proctorActive
-            ? {
-                sessionId: proctorSessionId,
-                violationCount,
-                autoSubmitted: submitReason === 'proctor_violations',
-                submitReason,
-                violations: getExamViolations(proctorSessionId).map((v) => ({
-                  type: v.type,
-                  at: v.at,
-                })),
-              }
-            : undefined);
-
-        const elapsedForSubmit = Math.min(
-          examDurationSec,
-          Math.max(0, examDurationSec - deriveGlobalTimeLeftSec(session)),
-        );
-
-        const submitRes = await recordDashboardAttempt({
-          testId: elevateXTestId,
-          testName,
-          attemptId: liveAttemptIdRef.current || undefined,
-          scorePercent: scorecard.percentage,
-          rawNetScore: scorecard.earnedMarks,
-          elapsedSec: elapsedForSubmit,
-          examKind: 'practice',
-          accessBranch: dept?.name ?? scorecard.candidate.departmentId,
-          accessYear: '',
-          accessRollNumber: scorecard.candidate.hallTicket,
-          answers: encodeElevateXScorecardAnswers(
-            scorecard,
-            proctorSummary ? { __proctor: proctorSummary as Record<string, unknown> } : undefined,
-          ),
-          proctorSessionId: proctorSummary?.sessionId,
-          proctorViolations: proctorSummary?.violationCount ?? 0,
-          proctorAutoSubmit: proctorSummary?.autoSubmitted ?? false,
-          test: {
-            id: elevateXTestId,
-            name: testName,
-            category_id: 'placement',
-            duration: 60,
-            total_questions: examTotalMarks,
-          },
+        const scorecard = computePlacementScorecard(current);
+        const answers = encodeElevateXScorecardAnswers(scorecard, {
+          __proctor: (forced ?? proctorSnapshot(proctorSessionIdRef.current, reason)) as unknown as Record<string, unknown>,
         });
-
-        if (submitRes?.alreadyCompleted && submitRes.attemptId) {
-          markPlacementCompleted(scorecard.candidate.hallTicket, submitRes.attemptId);
-          clearPlacementDrafts(scorecard.candidate.hallTicket);
-          router.replace(`/placement/result/${submitRes.attemptId}`);
+        const result = await submitElevateXAttempt(liveAttemptIdRef.current, answers, reason);
+        if (!result.ok) {
+          setSignedOut(Boolean(result.signedOut));
+          restoreSubmitAfterFailure(result.error, result.retryable && !result.signedOut);
           return;
         }
-
-        if (!submitRes?.attemptId) {
-          restoreSubmitAfterFailure(
-            submitRes?.error ??
-              'Could not save your ElevateX attempt. Check your internet connection and try Submit again.',
-          );
-          return;
-        }
-
-        const attemptId = submitRes.attemptId;
-        const scorecardAnswers = encodeElevateXScorecardAnswers(
-          scorecard,
-          proctorSummary ? { __proctor: proctorSummary as Record<string, unknown> } : undefined,
-        );
-        const persistScorecardOnServer = (id: string) => {
-          if (!id || id.startsWith('local-')) return;
-          void fetchWithSession(`/api/student/elevatex/scorecard/${encodeURIComponent(id)}`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ answers: scorecardAnswers }),
-            keepalive: true,
-          }).catch(() => undefined);
-        };
-        persistScorecardOnServer(attemptId);
-
-        if (!submitRes.savedToServer) {
-          saveScorecardForAttempt(attemptId, { ...scorecard, attemptId });
-          markPlacementCompleted(scorecard.candidate.hallTicket, attemptId);
-          clearPlacementDrafts(scorecard.candidate.hallTicket);
-          clearPlacementProctorSessionId();
-          setShowSubmitConfirm(false);
-          router.replace(`/placement/result/${attemptId}?pending=1`);
-          return;
-        }
-        saveScorecardForAttempt(attemptId, { ...scorecard, attemptId });
-        markPlacementCompleted(scorecard.candidate.hallTicket, attemptId);
+        finalRef.current = true;
+        clearAttemptDraft(liveAttemptIdRef.current);
         clearPlacementDrafts(scorecard.candidate.hallTicket);
         clearPlacementProctorSessionId();
-        void fetchWithSession('/api/student/session-release', {
-          method: 'POST',
-          credentials: 'include',
-        }).catch(() => undefined);
         setShowSubmitConfirm(false);
-        router.replace(`/placement/result/${attemptId}`);
+        router.replace(`/placement/result/${result.attemptId}`);
       } catch (err) {
-        restoreSubmitAfterFailure(
-          err instanceof Error ? err.message : 'Submit failed. Please try again.',
-        );
+        console.error('[placement/take] submit', err);
+        restoreSubmitAfterFailure('Submit failed. Your answers are saved on this device. Please try again.', false);
       }
     },
-    [
-      session,
-      router,
-      proctorActive,
-      proctorSessionId,
-      violationCount,
-      elevateXTestId,
-      restoreSubmitAfterFailure,
-    ],
+    [session, router, restoreSubmitAfterFailure],
   );
 
   useEffect(() => {
@@ -522,7 +384,7 @@ export default function PlacementTakePage() {
 
   useEffect(() => {
     if (!submitOnLoad || !session) return;
-    void handleSubmit('timeout').catch(() => undefined);
+    void handleSubmit(reasonRef.current).catch(() => undefined);
     setSubmitOnLoad(false);
   }, [submitOnLoad, session, handleSubmit]);
 
@@ -739,10 +601,16 @@ export default function PlacementTakePage() {
       <div className="min-h-screen flex flex-col items-center justify-center gap-4 px-4">
         <p className="text-slate-700 text-center max-w-md">{loadError}</p>
         <div className="flex gap-3">
+          {signedOut ? (
+            <Button asChild>
+              <Link href="/auth/login/student?redirect=/exams">Sign in again</Link>
+            </Button>
+          ) : (
+            <Button type="button" onClick={() => window.location.reload()}>
+              Retry
+            </Button>
+          )}
           <Button asChild variant="outline">
-            <Link href="/exams">Back to ElevateX start</Link>
-          </Button>
-          <Button asChild>
             <Link href="/exams">Examinations</Link>
           </Button>
         </div>
@@ -1024,7 +892,9 @@ export default function PlacementTakePage() {
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
           <Card className="w-full max-w-md bg-white border-slate-200 shadow-xl">
             <div className="p-6">
-              <h2 className="text-xl font-bold text-gray-900 mb-4">Submit ElevateX test?</h2>
+              <h2 className="text-xl font-bold text-gray-900 mb-4">
+                {locked ? (proctorSummaryRef.current ? 'Exam ended by proctoring' : 'Submitting your exam') : 'Submit ElevateX test?'}
+              </h2>
               <div className="space-y-2 mb-6 text-sm text-gray-600">
                 <p>
                   Sections completed:{' '}
@@ -1032,22 +902,31 @@ export default function PlacementTakePage() {
                     {sectionsDoneCount}/{activeSections.length}
                   </span>
                 </p>
-                <p>Once submitted, you cannot change your answers. Your scorecard will be shown immediately.</p>
+                <p>Once submitted, you cannot change your answers.</p>
                 {submitError ? (
                   <p className="text-red-700 font-medium rounded-md bg-red-50 border border-red-200 px-3 py-2">
                     {submitError}
                   </p>
                 ) : null}
+                {submitError && locked && !signedOut ? (
+                  <p className="text-xs text-gray-500">Keep this page open. We keep trying automatically when the connection drops.</p>
+                ) : null}
               </div>
               <div className="flex gap-2">
-                <Button
-                  variant="outline"
-                  className="flex-1"
-                  disabled={submitting}
-                  onClick={() => setShowSubmitConfirm(false)}
-                >
-                  Continue test
-                </Button>
+                {signedOut ? (
+                  <Button asChild variant="outline" className="flex-1">
+                    <Link href="/auth/login/student?redirect=/exams">Sign in again</Link>
+                  </Button>
+                ) : locked ? null : (
+                  <Button
+                    variant="outline"
+                    className="flex-1"
+                    disabled={submitting}
+                    onClick={() => setShowSubmitConfirm(false)}
+                  >
+                    Continue test
+                  </Button>
+                )}
                 <Button
                   className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white"
                   disabled={submitting}

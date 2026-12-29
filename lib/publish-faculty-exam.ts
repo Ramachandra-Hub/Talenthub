@@ -17,6 +17,7 @@ import {
   filterConfiguredScheduleSlots,
   parseScheduleSlotsJson,
   persistSlotRoster,
+  persistSlotRosterForSlot,
   rebuildSlotsFromRosterEntries,
   syncExamStudentRosters,
 } from '@/lib/exam-schedule-slots';
@@ -27,6 +28,7 @@ import {
 import { enrichSlotsWithPasswords } from '@/lib/roster-credentials-export';
 import { ensureTestCategory } from '@/lib/tests/ensure-test-category';
 import { insertTestRow } from '@/lib/tests/insert-test';
+import { parseTargetStringArray } from '@/lib/targeting-parse';
 
 const DEPT_EXAMS_SLUG = 'department-exams';
 
@@ -50,58 +52,37 @@ async function finalizeSlotSchedulesOnPublish(
   if (!usesSlotScheduling) return;
 
   const scheduleMeta = parseScheduleSlotsJson(request.schedule_slots_json);
-  let slots = scheduleMeta;
-  if (slots.length === 0 || slots.some((slot) => slot.roster.length === 0)) {
-    const rebuilt = await rebuildSlotsFromRosterEntries(admin, requestId, scheduleMeta);
-    if (rebuilt.length > 0) {
-      if (slots.length === 0) {
-        slots = rebuilt;
-      } else {
-        slots = slots.map((slot) => {
-          const rebuiltSlot = rebuilt.find((row) => row.slot_number === slot.slot_number);
-          if (!rebuiltSlot?.roster.length) return slot;
-          return {
-            ...slot,
-            roster: slot.roster.length > 0 ? slot.roster : rebuiltSlot.roster,
-          };
-        });
-      }
-    }
-  }
+  // The saved roster rows are the source of truth and already hold the password hashes.
+  const stored = await rebuildSlotsFromRosterEntries(admin, requestId, scheduleMeta);
+  let slots = scheduleMeta.map((slot) => {
+    const saved = stored.find((row) => row.slot_number === slot.slot_number);
+    return saved?.roster.length ? { ...slot, roster: saved.roster, capacity: Math.max(slot.capacity ?? 0, saved.roster.length) } : slot;
+  });
+  if (slots.length === 0) slots = stored;
 
   if (slots.length === 0) return;
 
   slots = filterConfiguredScheduleSlots(slots);
   if (slots.length === 0) return;
 
-  const rebuiltForPasswords = await rebuildSlotsFromRosterEntries(admin, requestId, scheduleMeta);
-  if (rebuiltForPasswords.length > 0) {
-    slots = slots.map((slot) => {
-      const rebuiltSlot = rebuiltForPasswords.find((row) => row.slot_number === slot.slot_number);
-      if (!rebuiltSlot) return slot;
-      const hashByRoll = new Map(
-        rebuiltSlot.roster.map((student) => [student.roll_number, student.password]),
-      );
-      return {
-        ...slot,
-        roster: slot.roster.map((student) => ({
-          ...student,
-          password: student.password || hashByRoll.get(student.roll_number),
-        })),
-      };
-    });
-  }
-
+  const storedSlots = new Set(stored.map((slot) => slot.slot_number));
   slots = enrichSlotsWithPasswords(slots);
-  const savedRoster = await persistSlotRoster(admin, requestId, slots);
-  if (savedRoster.saved !== savedRoster.imported || savedRoster.saved === 0) {
-    throw new Error(
-      `Roster save was incomplete: imported ${savedRoster.imported}, saved ${savedRoster.saved}.`,
-    );
+  if (stored.length === 0) {
+    const savedRoster = await persistSlotRoster(admin, requestId, slots);
+    if (savedRoster.saved !== savedRoster.imported || savedRoster.saved === 0) {
+      throw new Error(
+        `Roster save was incomplete: imported ${savedRoster.imported}, saved ${savedRoster.saved}.`,
+      );
+    }
+  } else {
+    for (const slot of slots) {
+      if (!storedSlots.has(slot.slot_number)) await persistSlotRosterForSlot(admin, requestId, slot);
+    }
   }
 
+  const targetYears = parseTargetStringArray(request.target_years);
   const targetDepartments = Array.from(
-    new Set([String(request.department), ...((request.target_branches as string[]) ?? [])]),
+    new Set([String(request.department), ...parseTargetStringArray(request.target_branches)]),
   );
 
   const rosterStudents = slots.reduce((n, slot) => n + slot.roster.length, 0);
@@ -110,7 +91,7 @@ async function finalizeSlotSchedulesOnPublish(
       const provision = await provisionStudentsFromSlotRoster(admin, {
         slots,
         defaultDepartment: String(request.department),
-        defaultYears: (request.target_years as string[]) ?? [],
+        defaultYears: targetYears,
       });
       assertRosterProvisionSucceeded(provision, rosterStudents);
     } catch (provisionErr) {
@@ -147,7 +128,7 @@ async function finalizeSlotSchedulesOnPublish(
       title: String(request.title),
       description: (request.description as string | null) ?? null,
       targetDepartments,
-      targetYears: (request.target_years as string[]) ?? [],
+      targetYears,
       createdBy: adminUserId,
       slots,
     });
@@ -156,11 +137,16 @@ async function finalizeSlotSchedulesOnPublish(
   if (schedules.length > 0) {
     await syncExamStudentRosters(admin, schedules, slots);
     const { prisma } = await import('@/lib/prisma');
-    for (const schedule of schedules) {
-      await prisma.examSlotRosterEntry.updateMany({
-        where: { facultyExamRequestId: requestId, slotNumber: schedule.slot_number },
-        data: { scheduleId: schedule.scheduleId },
-      });
+    try {
+      for (const schedule of schedules) {
+        await prisma.examSlotRosterEntry.updateMany({
+          where: { facultyExamRequestId: requestId, slotNumber: schedule.slot_number },
+          data: { scheduleId: schedule.scheduleId },
+        });
+      }
+    } catch (linkErr) {
+      // Informational only: access is resolved from the exam roster.
+      console.warn('[publishFacultyExamRequest] roster link skipped:', linkErr instanceof Error ? linkErr.message : linkErr);
     }
   }
 }

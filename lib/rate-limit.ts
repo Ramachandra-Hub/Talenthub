@@ -9,6 +9,10 @@ export function rateLimitInMemory(
   windowMs: number,
 ): { ok: boolean; retryAfterSec: number } {
   const now = Date.now();
+  if (buckets.size > 20_000) {
+    for (const [k, b] of buckets) if (now >= b.resetAt) buckets.delete(k);
+    if (buckets.size > 50_000) buckets.clear();
+  }
   let bucket = buckets.get(key);
 
   if (!bucket || now >= bucket.resetAt) {

@@ -76,6 +76,7 @@ export type PlacementCandidate = {
   startedAt: string;
   /** Seed for deterministic question selection. */
   scheduleId?: string;
+  attemptId?: string;
   seed: string;
   /** Technical section mode chosen for this attempt (branch + admin default). */
   technicalFormat: PlacementTechnicalFormat;
@@ -150,6 +151,9 @@ export type PlacementSession = {
   /** Global exam time remaining (seconds). */
   globalTimeLeftSec: number;
   submitted: boolean;
+  /** Set once submission began, so an interrupted delivery resumes with the same answers. */
+  pendingSubmit?: 'manual' | 'timeout' | 'proctor';
+  proctorSessionId?: string;
 };
 
 export type PlacementSectionScore = {

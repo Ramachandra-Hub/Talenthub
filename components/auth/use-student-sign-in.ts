@@ -22,7 +22,7 @@ export function useStudentSignIn() {
       setLoading(true);
       try {
         const controller = new AbortController();
-        const timer = window.setTimeout(() => controller.abort(), 25_000);
+        const timer = window.setTimeout(() => controller.abort(), 90_000);
         let res: Response;
         try {
           res = await fetch('/api/student/signin', {

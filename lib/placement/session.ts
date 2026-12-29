@@ -435,6 +435,39 @@ export function clearPlacementDrafts(hallTicket?: string): void {
   }
 }
 
+const draftKey = (attemptId: string) => `elevatex:draft:${attemptId}`;
+
+/** Durable per-attempt draft, so a refresh or a reopened browser keeps the answers. */
+export function saveAttemptDraft(session: PlacementSession): boolean {
+  const id = session.candidate.attemptId;
+  if (typeof window === 'undefined' || !id) return false;
+  try {
+    window.localStorage.setItem(draftKey(id), JSON.stringify(session));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function loadAttemptDraft(attemptId: string): PlacementSession | null {
+  if (typeof window === 'undefined' || !attemptId) return null;
+  try {
+    const draft = parseStoredSession(window.localStorage.getItem(draftKey(attemptId)));
+    return draft?.candidate.attemptId === attemptId ? draft : null;
+  } catch {
+    return null;
+  }
+}
+
+export function clearAttemptDraft(attemptId: string): void {
+  if (typeof window === 'undefined' || !attemptId) return;
+  try {
+    window.localStorage.removeItem(draftKey(attemptId));
+  } catch {
+    // ignore
+  }
+}
+
 export function saveScorecardForAttempt(attemptId: string, scorecardJson: unknown): void {
   if (typeof window === 'undefined') return;
   try {

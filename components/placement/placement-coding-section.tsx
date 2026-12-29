@@ -148,6 +148,9 @@ export function PlacementCodingSection({
           source,
           active.testCases.map((t) => t.input),
         );
+        if (results.some((r) => r?.engine === 'fallback' || r?.error)) {
+          throw new Error(results.find((r) => r?.engine === 'fallback' || r?.error)?.stderr || 'The code runner is busy.');
+        }
         const lines: string[] = [`=== All test cases (${active.testCases.length}) ===`, ''];
         let passed = 0;
 
@@ -185,7 +188,9 @@ export function PlacementCodingSection({
       const lines: string[] = [formatCodingRunOutput(data)];
 
       const sampleCase = active.testCases[0];
-      if (sampleCase && (mode === 'sample' || stdin.trim() === sampleCase.input.trim())) {
+      if (data.engine === 'fallback') {
+        // Runner trouble says nothing about the student's answer; keep any earlier score.
+      } else if (sampleCase && (mode === 'sample' || stdin.trim() === sampleCase.input.trim())) {
         const { pass, actual } = gradeCodingTestCase(data, sampleCase.expectedOutput);
         lines.push('');
         lines.push('--- Sample check ---');

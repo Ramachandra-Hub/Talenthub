@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { isScopedElevateXAttemptId } from '@/lib/elevatex';
 import { requireAuth } from '@/lib/server-auth';
 import { attachElevateXScorecardToAttemptPrisma } from '@/lib/placement/elevatex-scorecard-recovery';
 import { parseElevateXScorecardFromAnswers } from '@/lib/placement/scorecard-payload';
@@ -39,6 +40,10 @@ export async function POST(
 
   if (!answers || !parseElevateXScorecardFromAnswers(answers)) {
     return NextResponse.json({ error: 'scorecard or answers payload required' }, { status: 400 });
+  }
+
+  if (isScopedElevateXAttemptId(attemptId)) {
+    return NextResponse.json({ error: 'Submitted answers cannot be changed.' }, { status: 409 });
   }
 
   const ok = await attachElevateXScorecardToAttemptPrisma(
