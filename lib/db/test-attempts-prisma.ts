@@ -104,6 +104,8 @@ export async function reconcileElevateXStaleInProgressPrisma(): Promise<number> 
   const result = await prisma.testAttempt.updateMany({
     where: {
       userId: { in: userIds },
+      // Schedule-scoped attempts belong to their own exam and round.
+      scheduleId: null,
       status: { in: ['in_progress', 'started', 'active'] },
       ...elevateXTitleWhere(),
     },
@@ -125,6 +127,7 @@ async function abandonOtherElevateXInProgress(
     where: {
       userId,
       id: { not: keepAttemptId },
+      scheduleId: null,
       status: { in: ['in_progress', 'started', 'active'] },
       ...elevateXTitleWhere(),
     },

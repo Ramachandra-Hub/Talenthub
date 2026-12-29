@@ -6,7 +6,7 @@ import {
   scheduleEndMs,
   scheduleStartMs,
 } from '@/lib/exam-schedule';
-import { ELEVATEX_EXAM_NAME, ELEVATEX_MODULE_KEY } from '@/lib/elevatex';
+import { ELEVATEX_EXAM_NAME, ELEVATEX_MODULE_KEY, ELEVATEX_TEST_ID, isScopedElevateXAttemptId } from '@/lib/elevatex';
 import {
   isElevateXAttemptMeta,
   parseElevateXScorecardFromAnswers,
@@ -86,6 +86,7 @@ export async function isElevateXExamWindowOpenPrisma(now = Date.now()): Promise<
       OR: [
         { title: { contains: 'ElevateX', mode: 'insensitive' } },
         { title: { contains: ELEVATEX_EXAM_NAME, mode: 'insensitive' } },
+        { testId: ELEVATEX_TEST_ID },
       ],
     },
     orderBy: { startsAt: 'desc' },
@@ -143,6 +144,8 @@ export async function closeElevateXExamWindowPrisma(now = new Date()): Promise<{
         OR: [
           { title: { contains: 'ElevateX', mode: 'insensitive' } },
           { title: { contains: ELEVATEX_EXAM_NAME, mode: 'insensitive' } },
+          { testId: ELEVATEX_TEST_ID },
+        { testId: ELEVATEX_TEST_ID },
         ],
       },
       data: { status: 'ended', endsAt: now, updatedAt: now },
@@ -158,7 +161,7 @@ export async function closeElevateXExamWindowPrisma(now = new Date()): Promise<{
 export async function finalizeOpenElevateXAttemptsAfterExamPrisma(options?: {
   force?: boolean;
 }): Promise<number> {
-  if (!options?.force && (await isElevateXExamWindowOpenPrisma())) return 0;
+  const windowOpen = !options?.force && (await isElevateXExamWindowOpenPrisma());
 
   const since = new Date(Date.now() - 48 * 60 * 60 * 1000);
   const openRows = await prisma.testAttempt.findMany({
@@ -168,9 +171,12 @@ export async function finalizeOpenElevateXAttemptsAfterExamPrisma(options?: {
       createdAt: { gte: since },
     },
     orderBy: { createdAt: 'desc' },
-    take: 800,
+    take: 2000,
     select: {
       id: true,
+      timeTaken: true,
+      startedAt: true,
+      createdAt: true,
       userId: true,
       testId: true,
       testTitle: true,
@@ -187,6 +193,16 @@ export async function finalizeOpenElevateXAttemptsAfterExamPrisma(options?: {
 
   for (const row of openRows) {
     if (!isElevateXAttemptMeta(row.testId, row.testTitle)) continue;
+    const scoped = isScopedElevateXAttemptId(row.id);
+    if (scoped && !options?.force) {
+      // Students who started in time may finish their full duration after the window.
+      const progress = ((row.answers ?? {}) as { __placement?: { globalTimeLeftSec?: number } }).__placement;
+      const started = (row.startedAt ?? row.createdAt).getTime();
+      const totalMs = ((progress?.globalTimeLeftSec ?? 0) + (row.timeTaken ?? 0)) * 1000 || 90 * 60_000;
+      if (now.getTime() < started + totalMs + 15 * 60_000) continue;
+    } else if (!scoped && windowOpen) {
+      continue;
+    }
     const scorecard = parseElevateXScorecardFromAnswers(row.answers);
     const score = scorecard
       ? scorecard.percentage
@@ -196,8 +212,8 @@ export async function finalizeOpenElevateXAttemptsAfterExamPrisma(options?: {
           row.totalScore != null ? Number(row.totalScore) : null,
         );
 
-    await prisma.testAttempt.update({
-      where: { id: row.id },
+    const done = await prisma.testAttempt.updateMany({
+      where: { id: row.id, completedAt: null },
       data: {
         status: 'completed',
         completedAt: now,
@@ -205,6 +221,7 @@ export async function finalizeOpenElevateXAttemptsAfterExamPrisma(options?: {
         percentageScore: score,
       },
     });
+    if (!done.count) continue;
     closed += 1;
     closedUserIds.push(row.userId);
   }

@@ -9,10 +9,10 @@ export const ELEVATEX_SHORT_OBJECTIVE =
   'ElevateX identifies high-potential students for structured industry training and priority access to top job packages, internships, and hackathons — built around what recruiters expect from a Day-1 hire.';
 
 export const ELEVATEX_REGISTRATION = {
-  eligibility: 'All Branches · II Year 1st Semester (upcoming batch)',
-  timeSlots: 'As listed in the registration form',
-  mode: 'In-campus · Offline',
-  duration: '1 Hour',
+  eligibility: 'Students on this exam\'s roster',
+  timeSlots: 'Open to every roll number on the roster during the exam window',
+  mode: 'Online',
+  duration: 'As shown on your exam page',
   passingNote: 'Cutoff as announced by the Examination Cell',
 } as const;
 
@@ -32,7 +32,7 @@ export const ELEVATEX_EXAM_INSTRUCTIONS = [
   'Read every question carefully before answering.',
   'There is no negative marking unless otherwise announced by the Examination Cell.',
   'Proctoring — camera and tab monitoring (same as RMSET); violations may auto-submit your paper.',
-  'If you leave, refresh, or close the assessment, you cannot continue your attempt. Finish the assessment in one sitting or submit before exiting.',
+  'Finish the assessment in one sitting. If your connection drops or the page reloads, reopen it in the same browser. The timer keeps running.',
   'After answering all questions, review your responses and click Submit Test to complete your assessment.',
 ] as const;
 
@@ -51,6 +51,18 @@ export function isElevateXTestId(testId: string | null | undefined): boolean {
   if (!id) return false;
   if (id === ELEVATEX_TEST_ID) return true;
   return id.startsWith('placement-');
+}
+
+/** ElevateX attempt ids are name-based (version 5) UUIDs; every other attempt is version 4. */
+export function isScopedElevateXAttemptId(id: unknown): boolean {
+  return typeof id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-/i.test(id.trim());
+}
+
+/** ElevateX attempts may only be written through /api/student/elevatex/attempt. */
+export function isLegacyElevateXWrite(body: { testId?: unknown; testName?: unknown; answers?: unknown; attemptId?: unknown }): boolean {
+  if (isElevateXTestId(String(body.testId ?? '')) || isScopedElevateXAttemptId(body.attemptId)) return true;
+  if (isElevateXAttemptTitle(String(body.testName ?? '')) && !/^[0-9a-f]{8}-/i.test(String(body.testId ?? ''))) return true;
+  return (body.answers as { _type?: unknown } | null | undefined)?._type === 'elevatex_scorecard_v1';
 }
 
 export function isElevateXAttemptTitle(title: string | null | undefined): boolean {

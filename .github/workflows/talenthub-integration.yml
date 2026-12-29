@@ -8,6 +8,7 @@ on:
       - fix/roster-password-validation
       - fix/student-dashboard-onprem
       - fix/offline-production-fonts
+      - fix/roster-only-remote-exam
       - main
   pull_request:
     branches:

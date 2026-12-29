@@ -38,9 +38,9 @@ async function runPool(
   async function worker() {
     while (next < inputs.length) {
       const i = next++;
-      const stdin = inputs[i] ?? '';
+      const stdin = (inputs[i] ?? '').slice(0, 64_000);
       try {
-        const out = await executeCode(language, sourceCode, stdin);
+        const out = await executeCode(language, sourceCode, stdin, { interactive: true });
         results[i] = {
           stdout: out.stdout,
           stderr: out.stderr,

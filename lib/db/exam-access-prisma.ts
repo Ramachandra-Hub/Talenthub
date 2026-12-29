@@ -9,6 +9,7 @@ import { COMPETITIVE_ALL_INDIA_TEST_ID } from '@/lib/competitive-exam/exam-defin
 import { isElevateXTestId } from '@/lib/elevatex';
 import { isElevateXExamWindowOpenPrisma } from '@/lib/elevatex/exam-window';
 import { testIdsMatch } from '@/lib/test-attempts';
+import { loadRosterMemberships } from '@/lib/exams/roster-membership';
 
 function isUnscheduledPracticeTestId(testId: string): boolean {
   const id = testId.trim().toLowerCase();
@@ -52,6 +53,7 @@ function mapSchedule(row: {
   targetDepartments: unknown;
   targetYears: unknown;
   slotNumber: number | null;
+  facultyExamRequestId?: string | null;
   attemptRound?: number | null;
   createdAt: Date;
   updatedAt: Date;
@@ -64,7 +66,7 @@ function mapSchedule(row: {
     title: row.title ?? 'Exam',
     description: null,
     notice: null,
-    faculty_exam_request_id: null,
+    faculty_exam_request_id: row.facultyExamRequestId ?? null,
     test_id: row.testId ?? '',
     status,
     starts_at: row.startsAt?.toISOString() ?? nowIso,
@@ -141,32 +143,35 @@ export async function checkStudentExamAccessPrisma(input: {
   }
 
   if (input.rollNumber) {
-    const normalizedRoll = input.rollNumber.replace(/\s+/g, '').toUpperCase();
-    const liveScheduleIds = liveSchedules.map((s) => s.id);
-    const rosterHit = await prisma.examSlotRosterEntry.findFirst({
-      where: {
-        rollNumber: normalizedRoll,
-        scheduleId: { in: liveScheduleIds },
-      },
-      select: { scheduleId: true },
-    });
-    if (rosterHit?.scheduleId) {
-      const schedule = liveSchedules.find((s) => s.id === rosterHit.scheduleId) ?? liveSchedules[0];
-      return { allowed: true, schedule };
-    }
+    // Any live window of an exam admits every roll number on that exam's roster.
+    const memberships = await loadRosterMemberships(input.rollNumber);
+    const mine = liveSchedules.find((s) =>
+      memberships.some(
+        (m) =>
+          (m.requestId != null && m.requestId === s.faculty_exam_request_id) ||
+          m.scheduleId === s.id,
+      ),
+    );
+    if (mine) return { allowed: true, schedule: { ...mine, faculty_exam_request_id: null } };
 
-    const anyRoster = await prisma.examSlotRosterEntry.count({
-      where: { scheduleId: { in: liveScheduleIds } },
+    const allIds = schedules.map((s) => s.id);
+    const requestIds = [
+      ...new Set(schedules.map((s) => s.faculty_exam_request_id).filter((v): v is string => Boolean(v))),
+    ];
+    const anyRoster = await prisma.examSlotRosterEntry.findFirst({
+      where: { OR: [{ scheduleId: { in: allIds } }, { facultyExamRequestId: { in: requestIds } }] },
+      select: { id: true },
     });
-    if (anyRoster > 0) {
+    if (anyRoster) {
       return {
         allowed: false,
         code: 'SLOT_NOT_ASSIGNED',
-        message: 'You are not on the roster for this examination slot.',
-        schedule: liveSchedules[0] ?? null,
+        message: 'Your roll number is not on the roster for this examination.',
+        schedule: { ...liveSchedules[0]!, faculty_exam_request_id: null },
       };
     }
   }
+  for (const s of liveSchedules) s.faculty_exam_request_id = null;
 
   const schedule =
     liveSchedules.find((s) => scheduleMatchesStudent(s, input.department, input.year)) ??

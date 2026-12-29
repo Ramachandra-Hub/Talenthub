@@ -1,34 +1,366 @@
+import { createHash } from 'node:crypto';
+import type { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
-import { isElevateXTestId } from '@/lib/elevatex';
+import { ELEVATEX_EXAM_NAME, isElevateXTestId } from '@/lib/elevatex';
+import { ELEVATEX_BUILDER_TEST_TYPE_ID } from '@/lib/exam-builder/elevatex-exam';
+import { createSharedTtlCache } from '@/lib/cache/shared-ttl-cache';
+import { findRosterMembership, rosterRoll, type RosterMembership } from '@/lib/exams/roster-membership';
+import { findDepartment } from '@/lib/placement/config';
+import { rollNumberFromUser } from '@/lib/admin/roll-number';
+import { placementDepartmentIdFromBranch } from '@/lib/placement/student-candidate';
+import {
+  parseElevateXExamConfig,
+  resolveElevateXExamConfigForStudent,
+} from '@/lib/placement/elevatex-exam-config';
+import { encodeElevateXScorecardAnswers, parseElevateXScorecardFromAnswers } from '@/lib/placement/scorecard-payload';
+import { sanitizeAnswersForPersist } from '@/lib/exam-v2/sanitize-answers';
+import type { PlacementScorecard } from '@/lib/placement/types';
 
-/** Only a published request and this student's live, selected slot may release the paper. */
-export async function assignedElevateXWindow(id: string, roll: string) {
-  if (!roll || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) return false;
-  const s = await prisma.examSchedule.findUnique({
-    where: { id },
-    select: { status: true, startsAt: true, endsAt: true, testId: true,
-      facultyExamRequestId: true, slotNumber: true },
+const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+/** Time allowed after the duration runs out for retries on weak connections. */
+export const ELEVATEX_SUBMIT_GRACE_MS = 15 * 60_000;
+/** Longest an unfinished attempt stays open after an admin closed its window. */
+export const ELEVATEX_MAX_OPEN_MS = 3 * 60 * 60_000;
+
+type ExamConfig = ReturnType<typeof resolveElevateXExamConfigForStudent>;
+
+type ExamContext = {
+  schedule: {
+    id: string;
+    status: string;
+    startsAt: Date | null;
+    endsAt: Date | null;
+    slotNumber: number | null;
+    attemptRound: number;
+  };
+  requestId: string;
+  title: string;
+  configFor: (departmentId: string) => ExamConfig;
+};
+
+export type AssignedElevateX = ExamContext & {
+  userId: string;
+  rollNumber: string;
+  fullName: string;
+  college: string | null;
+  departmentId: string;
+  membership: RosterMembership;
+  attemptId: string;
+  windowOpen: boolean;
+  config: ExamConfig;
+};
+
+const cache = createSharedTtlCache<ExamContext | null>({
+  ttlMs: process.env.NODE_ENV === 'test' ? 0 : 5_000,
+  maxEntries: 50,
+  staleOnErrorMs: 60_000,
+});
+
+async function loadContext(scheduleId: string): Promise<ExamContext | null> {
+  const s = await prisma.examSchedule.findUnique({ where: { id: scheduleId } });
+  if (!s?.facultyExamRequestId || (s.testId && !isElevateXTestId(s.testId))) return null;
+  const request = await prisma.facultyExamRequest.findUnique({
+    where: { id: s.facultyExamRequestId },
+    select: { id: true, title: true, status: true, publishedTestId: true, topic: true },
   });
-  if (!s || s.status !== 'live' || !s.facultyExamRequestId ||
-      (s.testId && !isElevateXTestId(s.testId))) return false;
-  const rid = s.facultyExamRequestId;
-  const [request, rows] = await Promise.all([
-    prisma.facultyExamRequest.findUnique({
-      where: { id: rid }, select: { status: true, publishedTestId: true },
-    }),
-    prisma.examSlotRosterEntry.findMany({
-      where: { OR: [{ scheduleId: id }, { facultyExamRequestId: rid, scheduleId: null }],
-        rollNumber: { equals: roll, mode: 'insensitive' } },
-      select: { scheduleId: true, facultyExamRequestId: true, slotNumber: true },
-    }),
-  ]);
-  const now = Date.now();
-  if (request?.status !== 'approved' || !isElevateXTestId(request.publishedTestId) ||
-      (s.startsAt && s.startsAt.getTime() > now) || (s.endsAt && s.endsAt.getTime() <= now)) return false;
-  return rows.some((row: { scheduleId: string | null; slotNumber: number | null; facultyExamRequestId: string | null }) => {
-    if (row.facultyExamRequestId && row.facultyExamRequestId !== rid) return false;
-    if (row.scheduleId) return row.scheduleId === id &&
-      (row.slotNumber == null || s.slotNumber == null || row.slotNumber === s.slotNumber);
-    return row.facultyExamRequestId === rid && s.slotNumber != null && row.slotNumber === s.slotNumber;
+  if (request?.status !== 'approved' || !isElevateXTestId(request.publishedTestId)) return null;
+
+  let topic = request.topic;
+  if (!parseElevateXExamConfig(topic)) {
+    const latest = await prisma.facultyExamRequest.findFirst({
+      where: { testType: ELEVATEX_BUILDER_TEST_TYPE_ID, status: 'approved', publishedTestId: { not: null } },
+      orderBy: { createdAt: 'desc' },
+      select: { topic: true },
+    });
+    topic = latest?.topic ?? topic;
+  }
+  const byDept = new Map<string, ExamConfig>();
+  return {
+    schedule: {
+      id: s.id,
+      status: s.status,
+      startsAt: s.startsAt,
+      endsAt: s.endsAt,
+      slotNumber: s.slotNumber,
+      attemptRound: s.attemptRound ?? 1,
+    },
+    requestId: request.id,
+    title: request.title,
+    configFor: (dept) => {
+      let cfg = byDept.get(dept);
+      if (!cfg) byDept.set(dept, (cfg = resolveElevateXExamConfigForStudent(dept, topic)));
+      return cfg;
+    },
+  };
+}
+
+/** One attempt per student for each exam and attempt round, whichever slot they enter through. */
+export function elevateXAttemptId(requestId: string, round: number, userId: string): string {
+  const h = createHash('sha256').update(`elevatex:${requestId}:${round}:${userId}`).digest('hex');
+  const variant = ((parseInt(h[16]!, 16) & 0x3) | 0x8).toString(16);
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-${variant}${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
+function windowIsOpen(s: ExamContext['schedule'], now = Date.now()) {
+  return s.status === 'live' && (!s.startsAt || s.startsAt.getTime() <= now) && (!s.endsAt || s.endsAt.getTime() > now);
+}
+
+/** Resolve this student's exam using roster membership alone. */
+export async function resolveAssignedElevateX(userId: string, scheduleId: string): Promise<AssignedElevateX | null> {
+  if (!UUID.test(scheduleId)) return null;
+  const ctx = await cache.get(scheduleId.toLowerCase(), () => loadContext(scheduleId));
+  if (!ctx) return null;
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { rollNumber: true, email: true, fullName: true, branch: true, college: true },
   });
+  if (user && !rosterRoll(user.rollNumber)) user.rollNumber = rollNumberFromUser(user.email ?? '') || null;
+  const rollNumber = rosterRoll(user?.rollNumber);
+  if (!user || !rollNumber) return null;
+  const membership = await findRosterMembership(user.rollNumber ?? rollNumber, ctx.requestId);
+  if (!membership) return null;
+  const departmentId = placementDepartmentIdFromBranch(membership.department || user.branch);
+  return {
+    ...ctx,
+    userId,
+    rollNumber,
+    fullName: membership.studentName?.trim() || user.fullName?.trim() || rollNumber,
+    college: user.college,
+    departmentId,
+    membership,
+    attemptId: elevateXAttemptId(ctx.requestId, ctx.schedule.attemptRound, userId),
+    windowOpen: windowIsOpen(ctx.schedule),
+    config: ctx.configFor(departmentId),
+  };
+}
+
+export type ElevateXAttemptState = {
+  id: string;
+  startedAt: Date;
+  completedAt: Date | null;
+  completed: boolean;
+  autoClosed: boolean;
+  answers: Record<string, unknown>;
+};
+
+function asObject(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+}
+
+export async function findElevateXAttempt(exam: AssignedElevateX): Promise<ElevateXAttemptState | null> {
+  const row = await prisma.testAttempt.findUnique({
+    where: { id: exam.attemptId },
+    select: { id: true, status: true, startedAt: true, createdAt: true, completedAt: true, answers: true },
+  });
+  if (!row) return null;
+  const answers = asObject(row.answers);
+  const completed = row.completedAt != null || row.status === 'completed' || row.status === 'submitted';
+  return {
+    id: row.id,
+    startedAt: row.startedAt ?? row.createdAt,
+    completedAt: row.completedAt,
+    completed,
+    autoClosed: completed && answers.__autoClosed === true,
+    answers,
+  };
+}
+
+function deadlineMs(exam: AssignedElevateX, attempt: ElevateXAttemptState) {
+  return Math.min(
+    attempt.startedAt.getTime() + exam.config.examDurationSec * 1000 + ELEVATEX_SUBMIT_GRACE_MS,
+    attempt.startedAt.getTime() + ELEVATEX_MAX_OPEN_MS + ELEVATEX_SUBMIT_GRACE_MS,
+  );
+}
+
+/** An attempt begun inside the window may still be delivered after it closes. */
+export function canFinishElevateX(exam: AssignedElevateX, attempt: ElevateXAttemptState | null, now = Date.now()) {
+  if (!attempt) return false;
+  if (attempt.completed && !attempt.autoClosed) return false;
+  return now <= deadlineMs(exam, attempt);
+}
+
+function titleFor(exam: AssignedElevateX, suffix = '') {
+  const dept = findDepartment(exam.departmentId)?.name ?? 'Department';
+  return `${ELEVATEX_EXAM_NAME} · ${dept}${suffix}`;
+}
+
+// PostgreSQL rejects NUL characters inside JSONB.
+const json = (v: unknown) =>
+  JSON.parse(
+    JSON.stringify(v, (_k, val: unknown) => (typeof val === 'string' ? val.replace(/\u0000/g, '') : val)),
+  ) as Prisma.InputJsonValue;
+const num = (v: unknown, min: number, max: number) => {
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : min;
+};
+const pct = (v: unknown) => Math.round(num(v, 0, 100) * 100) / 100;
+
+function cleanProctor(raw: unknown) {
+  const p = asObject(raw);
+  const violations = (Array.isArray(p.violations) ? p.violations : []).slice(-40).map((v) => {
+    const o = asObject(v);
+    return { type: String(o.type ?? '').slice(0, 60), at: String(o.at ?? '').slice(0, 40) };
+  });
+  return {
+    sessionId: String(p.sessionId ?? '').slice(0, 150),
+    violationCount: Math.floor(num(p.violationCount ?? violations.length, 0, 10_000)),
+    autoSubmitted: p.autoSubmitted === true,
+    submitReason: String(p.submitReason ?? '').slice(0, 40),
+    violations,
+  };
+}
+
+/** Idempotent: concurrent starts land on the same row. */
+export async function startElevateXAttempt(exam: AssignedElevateX): Promise<ElevateXAttemptState | null> {
+  const existing = await findElevateXAttempt(exam);
+  if (existing || !exam.windowOpen) return existing;
+  const now = new Date();
+  await prisma.testAttempt.createMany({
+    skipDuplicates: true,
+    data: [
+      {
+        id: exam.attemptId,
+        userId: exam.userId,
+        testId: null,
+        testTitle: titleFor(exam),
+        status: 'in_progress',
+        startedAt: now,
+        score: 0,
+        percentageScore: 0,
+        timeTaken: 0,
+        scheduleId: exam.schedule.id,
+        slotNumber: exam.membership.slotNumber ?? exam.schedule.slotNumber,
+        attemptRound: exam.schedule.attemptRound,
+        answers: json({
+          __placement: { globalTimeLeftSec: exam.config.examDurationSec, currentSectionIndex: 0, partialScorePercent: 0 },
+        }),
+      },
+    ],
+  });
+  return findElevateXAttempt(exam);
+}
+
+const elapsed = (exam: AssignedElevateX, a: ElevateXAttemptState) =>
+  Math.floor(num((Date.now() - a.startedAt.getTime()) / 1000, 0, exam.config.examDurationSec));
+
+export async function saveElevateXProgress(
+  exam: AssignedElevateX,
+  body: { scorePercent?: unknown; currentSectionIndex?: unknown; proctor?: unknown },
+): Promise<ElevateXAttemptState | null> {
+  const attempt = await findElevateXAttempt(exam);
+  if (!attempt || attempt.completed) return attempt;
+  if (!canFinishElevateX(exam, attempt)) return attempt;
+  const score = pct(body.scorePercent);
+  const spent = elapsed(exam, attempt);
+  const proctor = cleanProctor(body.proctor);
+  await prisma.testAttempt.updateMany({
+    where: { id: attempt.id, completedAt: null, status: 'in_progress' },
+    data: {
+      score,
+      percentageScore: score,
+      timeTaken: spent,
+      proctorFlags: proctor.violationCount,
+      proctorMetadata: { proctor_session_id: proctor.sessionId || null, proctor_violations: proctor.violationCount },
+      answers: json({
+        __placement: {
+          globalTimeLeftSec: Math.max(0, exam.config.examDurationSec - spent),
+          currentSectionIndex: Math.floor(num(body.currentSectionIndex, 0, 20)),
+          partialScorePercent: score,
+        },
+        __proctor: proctor,
+      }),
+    },
+  });
+  return attempt;
+}
+
+export type SubmitOutcome =
+  | { ok: true; attemptId: string; alreadyCompleted: boolean }
+  | { ok: false; status: number; error: string };
+
+export async function submitElevateXAttempt(
+  exam: AssignedElevateX,
+  body: { answers?: unknown; reason?: unknown },
+): Promise<SubmitOutcome> {
+  const incoming = asObject(body.answers);
+  const card = parseElevateXScorecardFromAnswers(incoming);
+  if (!card || !Array.isArray(card.sections) || !card.candidate || typeof card.percentage !== 'number') {
+    return { ok: false, status: 400, error: 'Your answers could not be read. Please try submitting again.' };
+  }
+  const attempt = (await findElevateXAttempt(exam)) ?? (await startElevateXAttempt(exam));
+  if (!attempt) return { ok: false, status: 409, error: 'This examination has closed.' };
+  if (attempt.completed && !canFinishElevateX(exam, attempt)) {
+    return { ok: true, attemptId: attempt.id, alreadyCompleted: true };
+  }
+  if (!exam.windowOpen && !canFinishElevateX(exam, attempt)) {
+    return { ok: false, status: 409, error: 'The time allowed to submit this examination has passed.' };
+  }
+
+  const proctor = cleanProctor(incoming.__proctor);
+  const spent = elapsed(exam, attempt);
+  const now = new Date();
+  const score = pct(card.percentage);
+  const { reportKind: _ignored, ...rest } = card;
+  const scorecard: PlacementScorecard = {
+    ...rest,
+    percentage: score,
+    startedAt: attempt.startedAt.toISOString(),
+    completedAt: now.toISOString(),
+    totalElapsedSec: spent,
+    candidate: {
+      ...card.candidate,
+      fullName: exam.fullName,
+      hallTicket: exam.rollNumber,
+      departmentId: exam.departmentId,
+      scheduleId: exam.schedule.id,
+      startedAt: attempt.startedAt.toISOString(),
+    },
+  };
+  const suffix = proctor.autoSubmitted ? ' (auto-submit)' : body.reason === 'timeout' ? ' (time up)' : '';
+  const updated = await prisma.testAttempt.updateMany({
+    where: attempt.autoClosed
+      ? { id: attempt.id, answers: { path: ['__autoClosed'], equals: true } }
+      : { id: attempt.id, completedAt: null },
+    data: {
+      testTitle: titleFor(exam, suffix),
+      status: 'completed',
+      completedAt: now,
+      score,
+      percentageScore: score,
+      totalScore: num(card.earnedMarks, 0, 100_000),
+      timeTaken: spent,
+      proctorFlags: proctor.violationCount,
+      proctorMetadata: {
+        proctor_session_id: proctor.sessionId || null,
+        proctor_violations: proctor.violationCount,
+        proctor_auto_submit: proctor.autoSubmitted,
+      },
+      answers: json(sanitizeAnswersForPersist(encodeElevateXScorecardAnswers(scorecard, { __proctor: proctor }))),
+    },
+  });
+  return { ok: true, attemptId: attempt.id, alreadyCompleted: updated.count === 0 };
+}
+
+/** The attempt this student is still writing, even if its entry window has since closed. */
+export async function findResumableElevateX(userId: string) {
+  const rows = await prisma.testAttempt.findMany({
+    where: {
+      userId,
+      status: 'in_progress',
+      completedAt: null,
+      scheduleId: { not: null },
+      startedAt: { gte: new Date(Date.now() - ELEVATEX_MAX_OPEN_MS - ELEVATEX_SUBMIT_GRACE_MS) },
+    },
+    orderBy: { startedAt: 'desc' },
+    take: 3,
+    select: { id: true, scheduleId: true },
+  });
+  for (const row of rows) {
+    if (!row.scheduleId || row.id[14] !== '5') continue;
+    const exam = await resolveAssignedElevateX(userId, row.scheduleId);
+    if (!exam || exam.attemptId !== row.id) continue;
+    const attempt = await findElevateXAttempt(exam);
+    if (attempt && canFinishElevateX(exam, attempt)) return { exam, deadline: new Date(deadlineMs(exam, attempt)) };
+  }
+  return null;
 }

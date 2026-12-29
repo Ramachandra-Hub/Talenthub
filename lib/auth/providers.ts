@@ -19,6 +19,8 @@ import {
 import { normalizeRoll } from '@/lib/exam-schedule-slots';
 import { normalizeOpenJoinProof } from '@/lib/exams/open-join-proof';
 
+import { rateLimitInMemory } from '@/lib/rate-limit';
+
 export type AppRole = 'admin' | 'student';
 
 async function tryBootstrapAdminFromEnv(email: string, password: string) {
@@ -69,6 +71,8 @@ export function buildAuthProviders(): Provider[] {
 
         const passErr = validatePassword(password);
         if (passErr) return null;
+        // Also covers direct calls to the Auth.js callback, which skip the sign-in route.
+        if (!rateLimitInMemory(`authorize:student:${roll}`, 15, 60_000).ok) return null;
 
         const email = studentAuthEmail(roll);
         const user = await prisma.user.findFirst({
@@ -111,6 +115,7 @@ export function buildAuthProviders(): Provider[] {
         const username = String(credentials?.username ?? '').trim();
         const password = String(credentials?.password ?? '');
         if (!username || validateAdminPassword(password)) return null;
+        if (!rateLimitInMemory(`authorize:admin:${username.toLowerCase().slice(0, 80)}`, 15, 60_000).ok) return null;
 
         const email = adminAuthEmail(username);
         let user = await prisma.user.findUnique({

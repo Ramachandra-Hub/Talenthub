@@ -57,7 +57,7 @@ export function ElevateXLiveInfo({
 
       <div className="grid sm:grid-cols-2 gap-3 text-sm">
         <InfoRow label="Eligibility" value={ELEVATEX_REGISTRATION.eligibility} />
-        <InfoRow label="Time slots" value={ELEVATEX_REGISTRATION.timeSlots} />
+        <InfoRow label="Access" value={ELEVATEX_REGISTRATION.timeSlots} />
         <InfoRow label="Mode" value={ELEVATEX_REGISTRATION.mode} />
         <InfoRow label="Duration" value={ELEVATEX_REGISTRATION.duration} />
         <InfoRow label="Result" value={ELEVATEX_REGISTRATION.passingNote} className="sm:col-span-2" />

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/server-auth';
+import { isLegacyElevateXWrite } from '@/lib/elevatex';
 import { fallbackTestForAttempt, normalizeAttemptRow } from '@/lib/test-attempts';
 import {
   AttemptConflictError,
@@ -39,6 +40,9 @@ export async function POST(request: Request) {
         { error: 'Fallback/demo exams cannot be submitted.', code: 'invalid_test' },
         { status: 400 },
       );
+    }
+    if (isLegacyElevateXWrite(body)) {
+      return NextResponse.json({ error: 'Reopen this exam from your examinations page and submit there.' }, { status: 403 });
     }
     const testName = typeof body.testName === 'string' ? body.testName : 'Practice test';
     const attemptId = typeof body.attemptId === 'string' ? body.attemptId : undefined;

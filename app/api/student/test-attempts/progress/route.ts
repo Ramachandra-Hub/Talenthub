@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/server-auth';
+import { isLegacyElevateXWrite } from '@/lib/elevatex';
 import {
   createOpenProgressLeanPrisma,
   findCompletedAttemptForTestPrisma,
@@ -63,6 +64,9 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'testId is required' }, { status: 400 });
     }
 
+    if (isLegacyElevateXWrite(body)) {
+      return NextResponse.json({ error: 'Reopen this exam from your examinations page and submit there.' }, { status: 403 });
+    }
     const attemptId = typeof body.attemptId === 'string' ? body.attemptId : '';
     const scheduleId = typeof body.scheduleId === 'string' ? body.scheduleId.trim() : '';
     const slotNumber =

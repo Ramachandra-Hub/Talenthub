@@ -8,6 +8,7 @@ import { executeViaJudge0, isJudge0Available } from '@/lib/coding/execute-judge0
 import { executeCodeLocal } from '@/lib/coding/execute-local';
 import { executeViaWandbox } from '@/lib/coding/execute-wandbox';
 import type { ExecuteResult } from '@/lib/coding/types';
+import { createExecutionQueue } from '@/lib/coding/execution-queue';
 
 export type { CodingLanguageId as CodingLanguage };
 export type { ExecuteResult } from '@/lib/coding/types';
@@ -30,6 +31,12 @@ function pistonUrl(): string | null {
   }
 }
 
+// Piston's stock limits are 3000 ms run / 10000 ms compile; larger values are rejected with HTTP 400.
+function envInt(name: string, fallback: number, min: number, max: number): number {
+  const raw = Number(process.env[name]);
+  return Number.isFinite(raw) && raw >= min ? Math.min(max, Math.floor(raw)) : fallback;
+}
+
 /** How long to wait for self-hosted Piston, including time queued behind other jobs during big contests. */
 function pistonTimeoutMs(): number {
   const raw = Number(process.env.PISTON_TIMEOUT_MS);
@@ -39,7 +46,8 @@ function pistonTimeoutMs(): number {
 /** On-prem: never run student code outside the Piston sandbox (no local spawn, no public runners). */
 function sandboxOnly(): boolean {
   const flag = process.env.CODING_SANDBOX_ONLY?.trim().toLowerCase();
-  return (flag === '1' || flag === 'true') && Boolean(pistonUrl());
+  // Fail closed: a missing runner URL must never fall back to local execution.
+  return flag === '1' || flag === 'true';
 }
 
 function wandboxDisabled(): boolean {
@@ -68,6 +76,7 @@ async function executeViaPiston(
   stdin: string,
   url: string,
   timeoutMs = 12_000,
+  safeLimits = false,
 ): Promise<ExecuteResult> {
   const lang = getCodingLanguage(languageId);
   const started = Date.now();
@@ -82,7 +91,7 @@ async function executeViaPiston(
         version: lang.piston.version,
         files: [{ name: lang.fileName, content: prepareSourceForPiston(languageId, sourceCode) }],
         stdin,
-        run_timeout: Math.min(8_000, Math.max(3_000, timeoutMs - 2_000)),
+        run_timeout: safeLimits ? 3_000 : envInt('PISTON_RUN_TIMEOUT_MS', Math.min(8_000, Math.max(3_000, timeoutMs - 2_000)), 1_000, 8_000),
         compile_timeout: Math.min(10_000, Math.max(4_000, timeoutMs - 1_000)),
       }),
       signal: controller.signal,
@@ -90,11 +99,14 @@ async function executeViaPiston(
 
     if (!res.ok) {
       const text = await res.text().catch(() => '');
+      if (!safeLimits && res.status === 400 && /timeout/i.test(text)) {
+        return await executeViaPiston(languageId, sourceCode, stdin, url, timeoutMs, true);
+      }
       throw new Error(`Piston HTTP ${res.status}${text ? `: ${text.slice(0, 200)}` : ''}`);
     }
 
     const data = (await res.json()) as {
-      run?: { stdout?: string; stderr?: string; code?: number; memory?: number };
+      run?: { stdout?: string; stderr?: string; code?: number; memory?: number; signal?: string | null; message?: string | null };
       compile?: { stdout?: string; stderr?: string; code?: number };
     };
 
@@ -104,10 +116,14 @@ async function executeViaPiston(
     const stderr = [compileErr, runErr].filter(Boolean).join('\n');
     return {
       stdout: runOut,
-      stderr,
-      exitCode: data.run?.code ?? (compileErr ? 1 : 0),
+      stderr:
+        stderr ||
+        (data.run && data.run.code == null
+          ? data.run.message || (data.run.signal && data.run.signal !== 'SIGKILL' ? `Stopped (${data.run.signal})` : 'Time limit exceeded')
+          : ''),
+      exitCode: data.run?.code ?? 1,
       runtimeMs: Date.now() - started,
-      memoryKb: data.run?.memory ?? null,
+      memoryKb: data.run?.memory != null ? Math.round(data.run.memory / 1024) : null,
       engine: 'piston',
     };
   } finally {
@@ -144,6 +160,12 @@ function isInfraRunnerFailure(text: string): boolean {
 }
 
 function localRuntimeMissing(result: ExecuteResult): boolean {
+  // Successful sandboxed output such as "Not Found" is the student's answer.
+  if (result.engine === 'piston') {
+    if (result.exitCode === 0) return false;
+    const err = String(result.stderr ?? '').toLowerCase();
+    return /runtime is unknown|oci runtime|runc:|resource temporarily unavailable|failed to create/.test(err);
+  }
   return isInfraRunnerFailure(`${result.stderr} ${result.stdout}`);
 }
 
@@ -247,7 +269,38 @@ function normalizeStdin(stdin: string): string {
   return stdin.endsWith('\n') ? stdin : `${stdin}\n`;
 }
 
+// Shared across route bundles in the same process.
+const queueStore = globalThis as typeof globalThis & {
+  __codingQueue?: ReturnType<typeof createExecutionQueue>;
+};
+const executionQueue = (queueStore.__codingQueue ??= createExecutionQueue(
+  envInt('CODING_MAX_CONCURRENCY', 16, 1, 512),
+  2000,
+));
+const MAX_OUTPUT = 64_000;
+
 export async function executeCode(
+  languageId: CodingLanguageId,
+  sourceCode: string,
+  stdin = '',
+  options?: { interactive?: boolean },
+): Promise<ExecuteResult> {
+  const started = Date.now();
+  try {
+    const result = await executionQueue.run(
+      () => executeCodeNow(languageId, sourceCode, stdin, options),
+      options?.interactive ? 15_000 : 5 * 60_000,
+    );
+    if ((result.stdout?.length ?? 0) > MAX_OUTPUT || (result.stderr?.length ?? 0) > MAX_OUTPUT) {
+      return { ...result, stdout: (result.stdout ?? '').slice(0, MAX_OUTPUT), stderr: (result.stderr ?? '').slice(0, MAX_OUTPUT) };
+    }
+    return result;
+  } catch (error) {
+    return softFailure(languageId, error instanceof Error ? error.message : 'Code runner busy', started);
+  }
+}
+
+async function executeCodeNow(
   languageId: CodingLanguageId,
   sourceCode: string,
   stdin = '',
@@ -256,6 +309,26 @@ export async function executeCode(
   const started = Date.now();
   stdin = normalizeStdin(stdin);
   const interactive = Boolean(options?.interactive);
+
+  if (sandboxOnly()) {
+    const url = pistonUrl();
+    if (!url) return softFailure(languageId, 'The code runner is unavailable', started);
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        const result = await executeViaPiston(languageId, sourceCode, stdin, url, pistonTimeoutMs());
+        if (!localRuntimeMissing(result) || attempt === 1) return result;
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        if (/runtime is unknown/i.test(msg)) {
+          return softFailure(languageId, 'This language is not available for this exam', started);
+        }
+        console.warn('[coding] sandbox run failed:', msg);
+        if (attempt === 1 || /abort/i.test(msg)) break;
+      }
+      await sleep(300);
+    }
+    return softFailure(languageId, 'The code runner is busy right now', started);
+  }
 
   if (isServerlessHost()) {
     if (languageId === 'javascript') {

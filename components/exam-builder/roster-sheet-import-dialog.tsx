@@ -20,7 +20,9 @@ import {
 } from '@/components/ui/select';
 import { StatusAlert } from '@/components/ui/status-alert';
 import {
+  blankExamSlot,
   clampSlotCapacity,
+  EXAM_SLOT_CAPACITY_MAX,
   type ExamScheduleSlotInput,
 } from '@/lib/exam-schedule-slots';
 import {
@@ -73,7 +75,6 @@ export function RosterSheetImportDialog({
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [sheet, setSheet] = useState<ParsedRosterSheet | null>(null);
   const [mapping, setMapping] = useState<RosterColumnMapping>({});
-  const [assignmentMode, setAssignmentMode] = useState<'single_slot' | 'slot_column'>('single_slot');
   const [targetSlot, setTargetSlot] = useState('1');
   const [replaceExisting, setReplaceExisting] = useState(true);
   const [downloadAfterImport, setDownloadAfterImport] = useState(true);
@@ -90,7 +91,6 @@ export function RosterSheetImportDialog({
     setStep(1);
     setSheet(null);
     setMapping({});
-    setAssignmentMode('single_slot');
     setTargetSlot('1');
     setReplaceExisting(true);
     setDownloadAfterImport(true);
@@ -141,21 +141,28 @@ export function RosterSheetImportDialog({
     if (!sheet) return;
     setError(null);
     try {
-      const useSlotColumn = assignmentMode === 'slot_column' && Boolean(mapping.slot_number);
+      const base = slots.length ? slots : [blankExamSlot(1)];
+      const target = base.some((s) => s.slot_number === Number(targetSlot)) ? Number(targetSlot) : base[0]!.slot_number;
       const result = buildSlotRosterImport(sheet, mapping, {
-        mode: useSlotColumn ? 'slot_column' : 'single_slot',
-        targetSlot: Number(targetSlot),
+        mode: 'single_slot',
+        targetSlot: target,
         replaceExisting,
       });
 
       const nextSlots = enrichSlotsWithPasswords(
-        slots.map((slot) => {
+        base.map((slot) => {
           const imported = result.bySlot.get(slot.slot_number);
           if (!imported?.length) return slot;
-          const cap = clampSlotCapacity(slot.capacity);
+          const kept = replaceExisting ? [] : slot.roster;
+          const seen = new Set(kept.map((r) => r.roll_number));
+          const roster = [...kept, ...imported.filter((r) => !seen.has(r.roll_number))];
+          if (roster.length > EXAM_SLOT_CAPACITY_MAX) {
+            throw new Error(`One roster holds up to ${EXAM_SLOT_CAPACITY_MAX} students.`);
+          }
           return {
             ...slot,
-            roster: (replaceExisting ? imported : [...slot.roster, ...imported]).slice(0, cap),
+            capacity: Math.max(clampSlotCapacity(slot.capacity), roster.length),
+            roster,
           };
         }),
       );
@@ -165,11 +172,7 @@ export function RosterSheetImportDialog({
       if (importedCount === 0 || savedCount === 0) {
         throw new Error('No valid student records were imported. Check the roll-number column and try again.');
       }
-      const slotSummary = [...result.bySlot.entries()]
-        .map(([slotNumber, rows]) => `Slot ${slotNumber}: ${rows.length}`)
-        .join(' · ');
-
-      const message = `Imported ${importedCount}, rejected ${result.skipped} (${slotSummary}). Save the exam to write these roster credentials to the database.`;
+      const message = `Imported ${importedCount}, rejected ${result.skipped}. Save the exam to write these roster credentials to the database.`;
 
       onImport(nextSlots, message);
       if (downloadAfterImport) {
@@ -190,7 +193,7 @@ export function RosterSheetImportDialog({
         <DialogHeader className="shrink-0 border-b border-slate-200 px-5 py-4 pr-12 text-left sm:px-6">
           <DialogTitle>Import roster from Excel or CSV</DialogTitle>
           <DialogDescription>
-            Upload your sheet, map columns to roster fields, then assign students to a slot.
+            Upload your sheet and map the roll number column. Slot columns are not needed.
           </DialogDescription>
         </DialogHeader>
 
@@ -231,7 +234,7 @@ export function RosterSheetImportDialog({
               </div>
 
               <div className="grid sm:grid-cols-2 gap-3">
-                {ROSTER_COLUMN_FIELDS.map((field) => (
+                {ROSTER_COLUMN_FIELDS.filter((field) => field.key !== 'slot_number').map((field) => (
                   <label key={field.key} className="block text-xs font-medium text-slate-700">
                     {field.label}
                     {field.required ? ' *' : ''}
@@ -280,62 +283,27 @@ export function RosterSheetImportDialog({
           {step === 3 && sheet ? (
             <div className="space-y-4">
               <div>
-                <p className="text-sm font-medium text-slate-800">Step 3 · Assign to slot(s)</p>
+                <p className="text-sm font-medium text-slate-800">Step 3 · Confirm roster</p>
                 <p className="text-xs text-slate-600 mt-1">
-                  Choose how imported rows should be distributed across exam slots.
+                  Every roll number in this roster can open the exam. Any slot column in the sheet is ignored.
                 </p>
               </div>
 
               <div className="space-y-3 rounded-lg border border-slate-200 p-3">
-                <label className="flex items-start gap-2 text-sm text-slate-700">
-                  <input
-                    type="radio"
-                    name="assignmentMode"
-                    checked={assignmentMode === 'single_slot'}
-                    onChange={() => setAssignmentMode('single_slot')}
-                    className="mt-1"
-                  />
-                  <span className="min-w-0 flex-1">
-                    Assign all rows to one slot
-                    {assignmentMode === 'single_slot' ? (
-                      <Select value={targetSlot} onValueChange={setTargetSlot}>
-                        <SelectTrigger className="mt-2 h-9 w-full max-w-[12rem]">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent position="popper" className="z-[260]">
-                          {slots.map((slot) => (
-                            <SelectItem key={slot.slot_number} value={String(slot.slot_number)}>
-                              Slot {slot.slot_number}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    ) : null}
-                  </span>
-                </label>
-
-                <label
-                  className={`flex items-start gap-2 text-sm ${mapping.slot_number ? 'text-slate-700' : 'text-slate-400'}`}
-                >
-                  <input
-                    type="radio"
-                    name="assignmentMode"
-                    checked={assignmentMode === 'slot_column'}
-                    disabled={!mapping.slot_number}
-                    onChange={() => setAssignmentMode('slot_column')}
-                    className="mt-1"
-                  />
-                  <span>
-                    Use slot column from sheet
-                    {mapping.slot_number ? (
-                      <span className="block text-xs text-slate-500 mt-1">
-                        Mapped column: <span className="font-mono">{mapping.slot_number}</span>
-                      </span>
-                    ) : (
-                      <span className="block text-xs mt-1">Map a slot column in step 2 to enable this.</span>
-                    )}
-                  </span>
-                </label>
+                {slots.length > 1 ? (
+                  <Select value={targetSlot} onValueChange={setTargetSlot}>
+                    <SelectTrigger className="h-9 w-full max-w-[12rem]">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent position="popper" className="z-[260]">
+                      {slots.map((slot) => (
+                        <SelectItem key={slot.slot_number} value={String(slot.slot_number)}>
+                          Slot {slot.slot_number}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                ) : null}
 
                 <label className="flex items-center gap-2 text-xs text-slate-600">
                   <input
@@ -352,7 +320,7 @@ export function RosterSheetImportDialog({
                     checked={replaceExisting}
                     onChange={(e) => setReplaceExisting(e.target.checked)}
                   />
-                  Replace existing roster for affected slot(s)
+                  Replace existing roster
                 </label>
               </div>
             </div>
@@ -368,7 +336,8 @@ export function RosterSheetImportDialog({
               type="button"
               disabled={!canContinueFromMapping}
               onClick={() => {
-                setAssignmentMode(mapping.slot_number ? 'slot_column' : 'single_slot');
+                // Slot values in the sheet are ignored; every roll number joins the roster.
+                setTargetSlot(String(slots[0]?.slot_number ?? 1));
                 setStep(3);
               }}
             >

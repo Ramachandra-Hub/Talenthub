@@ -241,10 +241,16 @@ export async function createFacultyExamRequestRecord(
         `Roster save was incomplete: imported ${saved.imported}, saved ${saved.saved}.`,
       );
     }
-    await admin
-      .from('faculty_exam_requests')
-      .update({ schedule_slots_json: stripRosterPasswords(scheduleSlotsForDb) })
-      .eq('id', requestId);
+    // Write through Prisma: the SQL adapter stores arrays as double-encoded JSON.
+    await prisma.facultyExamRequest.update({
+      where: { id: requestId },
+      data: {
+        usesSlotScheduling: true,
+        scheduleSlotsJson: JSON.parse(
+          JSON.stringify(stripRosterPasswords(scheduleSlotsForDb)),
+        ) as Prisma.InputJsonValue,
+      },
+    });
   }
 
   let testId: string | undefined;
@@ -255,10 +261,9 @@ export async function createFacultyExamRequestRecord(
     testId = published.testId;
 
     if (input.usesSlotScheduling && testId && !input.incrementalSlotPublishing) {
-      try {
-        await goLiveAllConfiguredSlotSchedules(admin, requestId);
-      } catch (goLiveErr) {
-        console.warn('[createFacultyExamRequestRecord] go live slots:', goLiveErr);
+      const opened = await goLiveAllConfiguredSlotSchedules(admin, requestId);
+      if (opened.updated === 0) {
+        throw new Error('The exam was saved but no exam schedule could be opened. Check the date and time and try again.');
       }
     }
 

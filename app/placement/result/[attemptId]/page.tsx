@@ -22,8 +22,7 @@ export default function PlacementResultPage() {
           Scores and scorecards are available only in the admin portal.
         </p>
         <p className="mt-4 text-sm font-medium text-amber-950 bg-amber-50 border border-amber-200 rounded-lg px-4 py-3">
-          This roll number cannot sign in again or retake ElevateX. If you try to log in, you will
-          see a message that the exam is already completed.
+          Each roll number gets one attempt at this exam, so you cannot take it again.
         </p>
         <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
           <Button type="button" onClick={() => window.close()}>

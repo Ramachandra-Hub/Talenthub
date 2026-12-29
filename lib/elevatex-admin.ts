@@ -235,7 +235,7 @@ export async function publishElevateXFromAdmin(
     testId: result.testId ?? ELEVATEX_TEST_ID,
     message:
       configured.length > 0
-        ? `ElevateX published. ${configured.length} slot(s) are live — students can start only during their assigned slot window.`
+        ? `ElevateX published. ${configured.length} slot(s) are live — every roll number on the roster can start during the exam window.`
         : 'ElevateX published. Configure Slot 1 with date, time, and roster.',
   };
 }
