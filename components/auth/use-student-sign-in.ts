@@ -16,7 +16,7 @@ export function useStudentSignIn() {
     async ({
       rollNumber,
       password,
-      redirectTo = '/home',
+      redirectTo = '/exams',
     }: StudentSignInOptions) => {
       setError(null);
       setLoading(true);
@@ -49,7 +49,7 @@ export function useStudentSignIn() {
         const dest =
           redirectTo.startsWith('/') && !redirectTo.startsWith('//')
             ? redirectTo
-            : '/home';
+            : '/exams';
 
         window.location.assign(dest);
       } catch (err) {

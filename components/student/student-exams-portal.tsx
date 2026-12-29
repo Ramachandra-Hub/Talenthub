@@ -85,13 +85,6 @@ export function StudentExamsPortal() {
             use <span className="font-semibold text-white">Start examination</span> to begin in one
             continuous session.
           </p>
-          <Link
-            href="/home"
-            className="mt-5 inline-block text-xs font-semibold uppercase tracking-[0.18em] text-cyan-100/90 hover:text-white"
-          >
-            ← Student foyer
-          </Link>
-
           {!loading && (data?.studentName || data?.department || data?.year) ? (
             <div className="mt-6 flex flex-wrap gap-2.5">
               {data.studentName ? (
@@ -190,12 +183,6 @@ export function StudentExamsPortal() {
                 This page refreshes automatically every 15 seconds. You do not need to reload —
                 your examination will appear here when the examination cell publishes your slot.
               </p>
-              <Link
-                href="/home"
-                className="mt-4 inline-block text-sm font-semibold text-[#1e3a5f] hover:underline"
-              >
-                ← Student foyer
-              </Link>
             </Card>
           </div>
         )}
