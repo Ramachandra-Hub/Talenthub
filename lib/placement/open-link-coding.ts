@@ -4,6 +4,7 @@ function problem(
   id: string,
   title: string,
   difficulty: ProgrammingProblem['difficulty'],
+  marks: number,
   statement: string,
   inputFormat: string,
   outputFormat: string,
@@ -15,6 +16,7 @@ function problem(
     id,
     title,
     difficulty,
+    marks,
     statement,
     inputFormat,
     outputFormat,
@@ -27,12 +29,17 @@ function problem(
   };
 }
 
-/** Five stdin/stdout problems, easy to hard. The same cases grade C, Python, Java, and JavaScript. */
+/**
+ * Six stdin/stdout programs for the open-link paper.
+ * Easy 10 + 10, Moderate 15 + 15, Difficult 20 + 20 = 90.
+ * Full marks only when every test case passes.
+ */
 export const OPEN_LINK_CODING_PROBLEMS: ProgrammingProblem[] = [
   problem(
     'open-sum-two',
-    'Sum of two numbers',
+    'Easy · Sum of two numbers',
     'Easy',
+    10,
     'Read two integers and print their sum.',
     'One line with two integers A and B.',
     'Print A + B.',
@@ -46,8 +53,9 @@ export const OPEN_LINK_CODING_PROBLEMS: ProgrammingProblem[] = [
   ),
   problem(
     'open-max-list',
-    'Largest value',
+    'Easy · Largest value',
     'Easy',
+    10,
     'Read n integers and print the largest value.',
     'First line: n. Second line: n integers.',
     'Print the maximum integer.',
@@ -61,8 +69,9 @@ export const OPEN_LINK_CODING_PROBLEMS: ProgrammingProblem[] = [
   ),
   problem(
     'open-reverse-text',
-    'Reverse the text',
+    'Moderate · Reverse the text',
     'Medium',
+    15,
     'Read one line of text and print it reversed. Keep spaces.',
     'One line of text.',
     'The same characters in reverse order.',
@@ -76,8 +85,9 @@ export const OPEN_LINK_CODING_PROBLEMS: ProgrammingProblem[] = [
   ),
   problem(
     'open-second-largest',
-    'Second largest distinct value',
+    'Moderate · Second largest distinct value',
     'Medium',
+    15,
     'Read n integers and print the second largest distinct value. If it does not exist, print NONE.',
     'First line: n. Second line: n integers.',
     'Print the second largest distinct integer, or NONE.',
@@ -91,8 +101,9 @@ export const OPEN_LINK_CODING_PROBLEMS: ProgrammingProblem[] = [
   ),
   problem(
     'open-lis-length',
-    'Longest increasing run',
+    'Difficult · Longest increasing run',
     'Hard',
+    20,
     'Read n integers and print the length of the longest strictly increasing subsequence.',
     'First line: n. Second line: n integers.',
     'Print one integer: the subsequence length.',
@@ -102,6 +113,22 @@ export const OPEN_LINK_CODING_PROBLEMS: ProgrammingProblem[] = [
       { input: '1\n7', expectedOutput: '1' },
       { input: '5\n5 4 3 2 1', expectedOutput: '1' },
       { input: '8\n10 9 2 5 3 7 101 18', expectedOutput: '4' },
+    ],
+  ),
+  problem(
+    'open-min-jumps',
+    'Difficult · Minimum jumps',
+    'Hard',
+    20,
+    'Read n positive jump lengths. From index 0, each value is the maximum forward jump from that index. Print the minimum number of jumps to reach the last index. If it cannot be reached, print -1.',
+    'First line: n. Second line: n positive integers.',
+    'Print the minimum jumps, or -1.',
+    '5\n2 3 1 1 4',
+    '2',
+    [
+      { input: '1\n0', expectedOutput: '0' },
+      { input: '4\n1 0 1 1', expectedOutput: '-1' },
+      { input: '6\n1 1 1 1 1 1', expectedOutput: '5' },
     ],
   ),
 ];

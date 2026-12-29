@@ -505,5 +505,34 @@ export function activePlacementSectionsForSession(session: PlacementSession) {
       : session.candidate.enabledSections?.length
         ? session.candidate.enabledSections
         : defaultEnabledPlacementSectionIds();
-  return getActivePlacementSections(ids);
+  const sections = getActivePlacementSections(ids);
+  if (!session.candidate.openLinkPaper && !session.fixedMcqs?.length) return sections;
+  return sections.map((section) => {
+    if (section.id === 'technical') {
+      return {
+        ...section,
+        name: 'Section A · Multiple-choice questions',
+        short: 'Section A',
+        description:
+          '30 multiple-choice questions. Each question has four options. Each correct answer carries 2 marks. There is no negative marking.',
+        marks: 60,
+        durationSec: 30 * 60,
+        questionCount: 30,
+        negativeMarking: 0,
+      };
+    }
+    if (section.id === 'programming') {
+      return {
+        ...section,
+        name: 'Section B · Programming',
+        short: 'Section B',
+        description:
+          'Six programs: two Easy (10 marks), two Moderate (15 marks) and two Difficult (20 marks). Use C, C++, Java, or Python. A program earns marks only when every test case passes.',
+        marks: 90,
+        durationSec: 60 * 60,
+        questionCount: 6,
+      };
+    }
+    return section;
+  });
 }

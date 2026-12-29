@@ -20,7 +20,12 @@ import {
   mergeElevateXExamConfig,
   serializeElevateXExamConfig,
 } from '@/lib/placement/elevatex-exam-config';
-import { buildOpenLinkMcqs, OPEN_LINK_DURATION_MINUTES, openLinkCodingProblems } from '@/lib/placement/open-link-paper';
+import {
+  buildOpenLinkMcqs,
+  OPEN_LINK_CODING_COUNT,
+  OPEN_LINK_DURATION_MINUTES,
+  openLinkCodingProblems,
+} from '@/lib/placement/open-link-paper';
 import { isProgrammingLanguageSubject } from '@/lib/exams/programming-subjects';
 import {
   createProExamTestSections,
@@ -169,15 +174,16 @@ export async function publishProExam(
     subjectBlocks = drawn.subjectBlocks;
     questions = drawn.questions;
   } else if (openLinkEnabledEarly) {
-    const durationMinutes = Math.max(exam.duration, OPEN_LINK_DURATION_MINUTES);
+    const durationMinutes = OPEN_LINK_DURATION_MINUTES;
     const config = mergeElevateXExamConfig({
       enabledSections: ['technical', 'programming'],
       programmingProblems: openLinkCodingProblems(),
       programmingDefaultLanguage: 'c',
       paper: 'open-link',
+      paperSeed: input.examId,
       mcqQuestions: buildOpenLinkMcqs(input.examId),
       durationSec: durationMinutes * 60,
-      programmingProblemCount: 5,
+      programmingProblemCount: OPEN_LINK_CODING_COUNT,
     });
     elevateXTopic = serializeElevateXExamConfig(config);
   } else {
@@ -208,7 +214,7 @@ export async function publishProExam(
     description: exam.description,
     topic: elevateXTopic ?? exam.title,
     targetYears: openLinkEnabled ? [...ACADEMIC_YEARS] : input.targetYears,
-    durationMinutes: exam.duration,
+    durationMinutes: openLinkEnabledEarly ? OPEN_LINK_DURATION_MINUTES : exam.duration,
     questions,
     testType,
     slotKey,
@@ -269,7 +275,7 @@ export async function publishProExam(
             openLinkEnabled
               ? Math.max(
                   new Date(exam.end_time).getTime(),
-                  new Date(exam.start_time).getTime() + Math.max(exam.duration, 90) * 60_000,
+                  new Date(exam.start_time).getTime() + OPEN_LINK_DURATION_MINUTES * 60_000,
                 )
               : new Date(exam.end_time).getTime(),
           ),

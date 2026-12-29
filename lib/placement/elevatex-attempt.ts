@@ -171,6 +171,7 @@ export function sessionFromStatus(status: ElevateXAttemptStatus): PlacementSessi
           examTotalMarks: status.examTotalMarks ?? draft.candidate.examTotalMarks,
           examDurationSec: status.examDurationSec ?? draft.candidate.examDurationSec,
           programmingDefaultLanguage: status.programmingDefaultLanguage ?? draft.candidate.programmingDefaultLanguage,
+          openLinkPaper: status.openLinkPaper ?? draft.candidate.openLinkPaper,
         },
       }),
     );
@@ -183,6 +184,7 @@ export function sessionFromStatus(status: ElevateXAttemptStatus): PlacementSessi
     examDurationSec: status.examDurationSec,
     programmingDefaultLanguage: status.programmingDefaultLanguage ?? 'c',
   });
+  if (status.openLinkPaper) candidate.openLinkPaper = true;
   // The same attempt always rebuilds the same questions.
   Object.assign(candidate, { scheduleId, startedAt, seed: status.attemptId, attemptId: status.attemptId });
   return syncSessionTimer(

@@ -36,7 +36,11 @@ export function buildElevateXScorecardPdfDoc(scorecard: PlacementScorecard): jsP
   );
 
   doc.setFontSize(12);
-  doc.text(`Overall: ${formatScorePercentLabel(scorecard.percentage)}`, 14, scorecard.candidate.email ? 54 : 48);
+  doc.text(
+    `Percentage of marks acquired: ${formatScorePercentLabel(scorecard.percentage)}`,
+    14,
+    scorecard.candidate.email ? 54 : 48,
+  );
   doc.setFontSize(10);
   doc.text(
     `${scorecard.earnedMarks} / ${scorecard.totalMarks} marks · Readiness: ${scorecard.placementReadiness}`,

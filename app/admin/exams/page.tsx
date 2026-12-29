@@ -905,8 +905,8 @@ export default function AdminExamsPage() {
               <span>
                 <span className="block text-sm font-semibold text-slate-900">Open link</span>
                 <span className="block text-xs text-slate-600 mt-0.5">
-                  Anyone with the link enters name, branch, year, and email, then writes the ElevateX paper:
-                  50 MCQs and 5 coding problems. Joins are saved to an Excel file. No roster upload needed.
+                  Anyone with the link enters name, branch, year, and email, then writes the technical paper:
+                  30 MCQs (2 marks each) and 6 programs, 150 marks, 90 minutes. Joins are saved to an Excel file. No roster upload needed.
                 </span>
               </span>
             </label>

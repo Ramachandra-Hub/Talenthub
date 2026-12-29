@@ -17,6 +17,13 @@ import {
   type ElevateXTechnicalFormatsMap,
 } from '@/lib/placement/elevatex-technical-config';
 import { placementDepartmentIdFromBranch } from '@/lib/placement/student-candidate';
+import {
+  OPEN_LINK_CODING_COUNT,
+  OPEN_LINK_DURATION_MINUTES,
+  OPEN_LINK_TOTAL_MARKS,
+  buildOpenLinkMcqs,
+  openLinkCodingProblems,
+} from '@/lib/placement/open-link-paper';
 
 export const TOPIC_PREFIX = 'elevatex_cfg:';
 export const PROGRAMMING_SECTION_PROBLEM_COUNT = 3;
@@ -33,6 +40,7 @@ export type ElevateXExamConfig = {
   mcqQuestions?: Question[];
   durationSec?: number;
   programmingProblemCount?: number;
+  paperSeed?: string;
 };
 
 export function defaultElevateXExamConfig(): ElevateXExamConfig {
@@ -54,6 +62,7 @@ export function serializeElevateXExamConfig(config: ElevateXExamConfig): string 
     mcqQuestions: config.mcqQuestions,
     durationSec: config.durationSec,
     programmingProblemCount: config.programmingProblemCount,
+    paperSeed: config.paperSeed,
   })}`;
 }
 
@@ -92,6 +101,7 @@ export function parseElevateXExamConfig(
       durationSec: typeof parsed.durationSec === 'number' ? parsed.durationSec : undefined,
       programmingProblemCount:
         typeof parsed.programmingProblemCount === 'number' ? parsed.programmingProblemCount : undefined,
+      paperSeed: typeof parsed.paperSeed === 'string' ? parsed.paperSeed : undefined,
     });
   } catch {
     return null;
@@ -118,7 +128,11 @@ export function mergeElevateXExamConfig(
       ? PLACEMENT_SECTIONS.filter((s) => enabledSet.has(s.id)).map((s) => s.id)
       : defaults.enabledSections;
 
-  if (enabledSections.includes('programming') && !(stored?.programmingProblems?.length ?? 0)) {
+  if (
+    stored?.paper !== 'open-link' &&
+    enabledSections.includes('programming') &&
+    !(stored?.programmingProblems?.length ?? 0)
+  ) {
     const withoutProgramming = enabledSections.filter((id) => id !== 'programming');
     return mergeElevateXExamConfig({
       ...stored,
@@ -134,8 +148,22 @@ export function mergeElevateXExamConfig(
       stored?.programmingDefaultLanguage === 'python' ? 'python' : 'c',
     paper: stored?.paper === 'open-link' ? 'open-link' : undefined,
     mcqQuestions: stored?.paper === 'open-link' ? stored.mcqQuestions ?? [] : undefined,
-    durationSec: stored?.durationSec,
-    programmingProblemCount: stored?.programmingProblemCount,
+    durationSec: stored?.paper === 'open-link' ? OPEN_LINK_DURATION_MINUTES * 60 : stored?.durationSec,
+    programmingProblemCount: stored?.paper === 'open-link' ? OPEN_LINK_CODING_COUNT : stored?.programmingProblemCount,
+    paperSeed: stored?.paperSeed,
+    ...(stored?.paper === 'open-link'
+      ? {
+          mcqQuestions:
+            stored.mcqQuestions?.length === 30
+              ? stored.mcqQuestions
+              : buildOpenLinkMcqs(stored.paperSeed || 'open-link'),
+          programmingProblems:
+            stored.programmingProblems?.length === OPEN_LINK_CODING_COUNT &&
+            stored.programmingProblems.every((problem) => typeof problem.marks === 'number')
+              ? stored.programmingProblems
+              : openLinkCodingProblems(),
+        }
+      : {}),
   };
 }
 
@@ -153,6 +181,9 @@ export function studentFacingExamTopicLabel(
   if (!raw.startsWith(TOPIC_PREFIX)) return raw;
 
   const config = mergeElevateXExamConfig(parseElevateXExamConfig(raw));
+  if (config.paper === 'open-link') {
+    return 'Section A: 30 MCQs × 2 marks · Section B: 6 programs · 150 marks · 90 min';
+  }
   const deptId = departmentBranch ? placementDepartmentIdFromBranch(departmentBranch) : null;
   const parts: string[] = [];
 
@@ -247,8 +278,8 @@ export function resolveElevateXExamConfigForStudent(
       : resolveTechnicalFormatForDepartment(departmentId, config.technicalFormats),
     enabledSections: config.enabledSections,
     activeSections,
-    examTotalMarks: totals.totalMarks,
-    examDurationSec: openLink && config.durationSec ? config.durationSec : totals.totalSec,
+    examTotalMarks: openLink ? OPEN_LINK_TOTAL_MARKS : totals.totalMarks,
+    examDurationSec: openLink ? OPEN_LINK_DURATION_MINUTES * 60 : totals.totalSec,
     programmingProblems: config.programmingProblems.slice(0, problemCount || config.programmingProblems.length),
     programmingDefaultLanguage: config.programmingDefaultLanguage,
     paper: config.paper,
