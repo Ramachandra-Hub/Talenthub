@@ -9,7 +9,7 @@ import { prisma } from '@/lib/prisma';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 30;
 
-/** GET — the student who owns a completed open-link attempt may read their own report. */
+/** GET — students never receive marks or the individual report. Admins read those in the admin portal. */
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ attemptId: string }> },
@@ -23,27 +23,16 @@ export async function GET(
 
   const attempt = await prisma.testAttempt.findFirst({
     where: { id: attemptId, userId: auth.ctx.user.id },
-    select: { answers: true, scheduleId: true, completedAt: true, status: true },
+    select: { id: true, completedAt: true, status: true },
   });
-  if (!attempt?.scheduleId || (!attempt.completedAt && attempt.status !== 'completed')) {
+  if (!attempt || (!attempt.completedAt && attempt.status !== 'completed')) {
     return NextResponse.json({ error: 'Report is not available yet.' }, { status: 404 });
   }
 
-  const schedule = await prisma.examSchedule.findUnique({
-    where: { id: attempt.scheduleId },
-    select: { facultyExamRequestId: true },
-  });
-  const exam = schedule?.facultyExamRequestId
-    ? await prisma.exam.findFirst({
-        where: { facultyExamRequestId: schedule.facultyExamRequestId, openLinkEnabled: true },
-        select: { id: true },
-      })
-    : null;
-  if (!exam) return NextResponse.json({ error: 'Report is available in the admin portal.' }, { status: 403 });
-
-  const scorecard = parseElevateXScorecardFromAnswers(attempt.answers);
-  if (!scorecard) return NextResponse.json({ error: 'Report is not available yet.' }, { status: 404 });
-  return NextResponse.json({ scorecard }, { headers: { 'Cache-Control': 'private, no-store' } });
+  return NextResponse.json(
+    { error: 'Report is available in the admin portal.' },
+    { status: 403, headers: { 'Cache-Control': 'private, no-store' } },
+  );
 }
 
 /** POST — student saves ElevateX scorecard after submit (section-wise admin report). */
