@@ -5,6 +5,7 @@ on:
     branches:
       - fix/roster-auth-ci
       - fix/student-login-roll-password
+      - fix/roster-password-validation
       - main
   pull_request:
     branches:

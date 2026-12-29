@@ -17,6 +17,7 @@ import {
   validateRollNumber,
 } from '@/lib/college-auth';
 import { normalizeRoll } from '@/lib/exam-schedule-slots';
+import { normalizeOpenJoinProof } from '@/lib/exams/open-join-proof';
 
 export type AppRole = 'admin' | 'student';
 
@@ -43,7 +44,7 @@ export function buildAuthProviders(): Provider[] {
         await ensureSchemaForAuth();
         const roll = normalizeRoll(String(credentials?.rollNumber ?? ''));
         const password = String(credentials?.password ?? '');
-        const openJoinProof = String(credentials?.openJoinProof ?? '').trim();
+        const openJoinProof = normalizeOpenJoinProof(credentials?.openJoinProof);
         const rollErr = validateRollNumber(roll);
         if (rollErr) return null;
 

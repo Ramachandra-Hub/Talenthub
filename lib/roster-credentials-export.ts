@@ -4,6 +4,7 @@ import {
   generateRosterPassword,
   isPasswordHash,
   isRejectedSharedPassword,
+  rosterPasswordAuthIssue,
 } from '@/lib/roster-credentials';
 
 /** @deprecated Shared defaults are rejected. Kept only so old imports fail closed. */
@@ -35,7 +36,7 @@ export function enrichSlotsWithPasswords(
       const reusable =
         Boolean(current) &&
         (isPasswordHash(current) ||
-          (!isRejectedSharedPassword(current) && current.length >= 8 && !used.has(current)));
+          (!rosterPasswordAuthIssue(current) && !used.has(current)));
       const password = reusable ? current : generateRosterPassword();
       used.add(password);
       return { ...student, password };

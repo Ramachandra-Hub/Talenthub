@@ -18,6 +18,7 @@ import { downloadElevateXScorecardPdf } from '@/lib/placement/elevatex-scorecard
 import type { PlacementScorecard } from '@/lib/placement/types';
 import { AdminPageHeader } from '@/components/admin/admin-page-header';
 import { downloadFilteredUsersExcel } from '@/lib/admin/export-admin-lists-xlsx';
+import { downloadTextFile } from '@/lib/roster-credentials-export';
 import { studentMatchesAutoSubmitFilter } from '@/lib/admin/student-auto-submit-filter';
 
 type AttemptRow = TestAttempt & {
@@ -143,6 +144,8 @@ export default function UsersManagementPage() {
   const [isAdmin, setIsAdmin] = useState(false);
   const [users, setUsers] = useState<AdminStudentRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [reissueNote, setReissueNote] = useState<string | null>(null);
+  const [reissuing, setReissuing] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [yearFilter, setYearFilter] = useState('all');
   const [scoreFilter, setScoreFilter] = useState('');
@@ -716,6 +719,50 @@ export default function UsersManagementPage() {
         title="Users"
         description="Filter by slot + attempt round, score, or auto-submitted exams. Open the next attempt round on Exam Schedules instead of deleting students to allow re-attempts."
       />
+      <div className="mb-6 flex flex-wrap items-center gap-3">
+        <Button
+          type="button"
+          variant="outline"
+          disabled={reissuing}
+          onClick={() => {
+            setReissuing(true);
+            setReissueNote(null);
+            void fetch('/api/admin/roster-credentials/reissue', {
+              method: 'POST',
+              credentials: 'include',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({}),
+            })
+              .then(async (res) => {
+                if (!res.ok) {
+                  const json = (await res.json().catch(() => ({}))) as { error?: string };
+                  throw new Error(json.error ?? 'Could not reissue roster credentials.');
+                }
+                const type = res.headers.get('content-type') ?? '';
+                if (type.includes('text/csv')) {
+                  const csv = await res.text();
+                  downloadTextFile(
+                    `exam-roster-credentials-reissue-${new Date().toISOString().slice(0, 10)}.csv`,
+                    csv,
+                  );
+                  setReissueNote(
+                    `Reissued ${res.headers.get('X-Reissued-Count') ?? 'the rejected'} roster passwords. Download the CSV now; the database keeps only hashes.`,
+                  );
+                  return;
+                }
+                const json = (await res.json()) as { message?: string };
+                setReissueNote(json.message ?? 'No roster credentials needed reissue.');
+              })
+              .catch((error: unknown) => {
+                setReissueNote(error instanceof Error ? error.message : 'Could not reissue roster credentials.');
+              })
+              .finally(() => setReissuing(false));
+          }}
+        >
+          {reissuing ? 'Reissuing…' : 'Reissue rejected roster passwords'}
+        </Button>
+        {reissueNote ? <p className="text-sm text-slate-600">{reissueNote}</p> : null}
+      </div>
       <div>
         {/* Stats */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">

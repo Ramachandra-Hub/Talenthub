@@ -34,10 +34,9 @@ function scheduleStillValid(schedule: {
   return true;
 }
 
-/** Current roster credential for this roll, or null when missing, revoked, or expired. */
-export async function findExamRosterHit(rollNumber: string): Promise<RosterHit | null> {
+async function listCurrentRosterHits(rollNumber: string): Promise<RosterHit[]> {
   const variants = rollVariants(rollNumber);
-  if (!variants.length) return null;
+  if (!variants.length) return [];
 
   const entries = await prisma.examSlotRosterEntry.findMany({
     where: { rollNumber: { in: variants } },
@@ -54,6 +53,7 @@ export async function findExamRosterHit(rollNumber: string): Promise<RosterHit |
     },
   });
 
+  const hits: RosterHit[] = [];
   for (const entry of entries) {
     const passwordHash = entry.password?.trim() ?? '';
     if (!isPasswordHash(passwordHash)) continue;
@@ -66,7 +66,7 @@ export async function findExamRosterHit(rollNumber: string): Promise<RosterHit |
       if (!scheduleStillValid(schedule)) continue;
     }
 
-    return {
+    hits.push({
       rollNumber: entry.rollNumber,
       studentName: entry.studentName,
       department: entry.department,
@@ -75,14 +75,30 @@ export async function findExamRosterHit(rollNumber: string): Promise<RosterHit |
       scheduleId: entry.scheduleId,
       slotNumber: entry.slotNumber,
       facultyExamRequestId: entry.facultyExamRequestId,
-    };
+    });
   }
+  return hits;
+}
 
-  return null;
+/** Newest current roster credential for this roll, or null when missing, revoked, or expired. */
+export async function findExamRosterHit(rollNumber: string): Promise<RosterHit | null> {
+  const hits = await listCurrentRosterHits(rollNumber);
+  return hits[0] ?? null;
 }
 
 export async function isRollOnExamRoster(rollNumber: string): Promise<boolean> {
   return Boolean(await findExamRosterHit(rollNumber));
+}
+
+async function matchCurrentRosterPassword(
+  rollNumber: string,
+  password: string,
+): Promise<RosterHit | null> {
+  const hits = await listCurrentRosterHits(rollNumber);
+  for (const hit of hits) {
+    if (await verifyPassword(password, hit.passwordHash)) return hit;
+  }
+  return null;
 }
 
 export async function verifyRosterPassword(
@@ -90,10 +106,7 @@ export async function verifyRosterPassword(
   password: string,
 ): Promise<RosterHit | null> {
   if (isRejectedSharedPassword(password)) return null;
-  const hit = await findExamRosterHit(rollNumber);
-  if (!hit) return null;
-  const ok = await verifyPassword(password, hit.passwordHash);
-  return ok ? hit : null;
+  return matchCurrentRosterPassword(rollNumber, password);
 }
 
 /**
@@ -110,8 +123,8 @@ export async function ensureRosterStudentAccount(input: {
     return { error: 'Roll number is required.' };
   }
 
-  const hit = await findExamRosterHit(rollNumber);
-  if (!hit) {
+  const currentHits = await listCurrentRosterHits(rollNumber);
+  if (!currentHits.length) {
     return {
       error:
         'Your roll number has no current exam roster credential. Ask faculty to add you and issue a password.',
@@ -125,8 +138,8 @@ export async function ensureRosterStudentAccount(input: {
     return { error: 'That password is not valid. Use the password issued with your exam roster.' };
   }
 
-  const passwordOk = await verifyPassword(input.password, hit.passwordHash);
-  if (!passwordOk) {
+  const hit = await matchCurrentRosterPassword(rollNumber, input.password);
+  if (!hit) {
     return { error: 'Incorrect roster password. Use the password issued with your exam roster.' };
   }
 

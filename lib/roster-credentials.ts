@@ -2,17 +2,32 @@
 export const REJECTED_SHARED_STUDENT_PASSWORD = 'Exam2026';
 
 const PASSWORD_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+const MIN_ROSTER_PASSWORD_LENGTH = 8;
 
 export function isPasswordHash(value: string | null | undefined): boolean {
   return Boolean(value && /^\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}$/.test(value));
 }
 
+/**
+ * Shared/default passwords rejected at login.
+ * Matching is exact after trim: Exam2026, plus EXAM_STUDENT_DEFAULT_PASSWORD when set.
+ * Generated roster passwords are never these values.
+ */
 export function isRejectedSharedPassword(password: string): boolean {
   const trimmed = password.trim();
-  return (
-    trimmed === REJECTED_SHARED_STUDENT_PASSWORD ||
-    trimmed === process.env.EXAM_STUDENT_DEFAULT_PASSWORD?.trim()
-  );
+  if (!trimmed) return false;
+  if (trimmed === REJECTED_SHARED_STUDENT_PASSWORD) return true;
+  const configured = process.env.EXAM_STUDENT_DEFAULT_PASSWORD?.trim();
+  return Boolean(configured) && trimmed === configured;
+}
+
+/** Same plaintext policy used by student authentication. */
+export function rosterPasswordAuthIssue(password: string | null | undefined): string | null {
+  const value = password?.trim() ?? '';
+  if (!value) return 'missing';
+  if (value.length < MIN_ROSTER_PASSWORD_LENGTH) return 'too short';
+  if (isRejectedSharedPassword(value)) return 'shared';
+  return null;
 }
 
 function randomIndex(max: number): number {
@@ -26,18 +41,20 @@ function randomIndex(max: number): number {
 
 /** Unique password for one rostered student. */
 export function generateRosterPassword(length = 12): string {
-  let out = '';
-  for (let i = 0; i < length; i += 1) {
-    out += PASSWORD_ALPHABET[randomIndex(PASSWORD_ALPHABET.length)];
+  const size = Math.max(length, MIN_ROSTER_PASSWORD_LENGTH);
+  for (let attempt = 0; attempt < 12; attempt += 1) {
+    let out = '';
+    for (let i = 0; i < size; i += 1) {
+      out += PASSWORD_ALPHABET[randomIndex(PASSWORD_ALPHABET.length)];
+    }
+    if (!rosterPasswordAuthIssue(out)) return out;
   }
-  return out;
+  throw new Error('Could not generate a roster password that satisfies the login policy.');
 }
 
 export function rosterPasswordIssue(password: string | null | undefined): string | null {
   const value = password?.trim() ?? '';
   if (!value) return 'missing';
   if (isPasswordHash(value)) return null;
-  if (value.length < 8) return 'too short';
-  if (isRejectedSharedPassword(value)) return 'shared';
-  return null;
+  return rosterPasswordAuthIssue(value);
 }
