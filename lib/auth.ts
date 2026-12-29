@@ -19,7 +19,7 @@ export async function signIn(email: string, password: string) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     credentials: 'include',
-    body: JSON.stringify({ email, password }),
+    body: JSON.stringify({ rollNumber: email.trim().toUpperCase(), password }),
   });
   const json = (await res.json().catch(() => ({}))) as { error?: string; user?: { id: string } };
   if (!res.ok) throw new Error(json.error ?? 'Sign in failed');

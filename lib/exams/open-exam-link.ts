@@ -1,7 +1,6 @@
 import { randomBytes, randomUUID } from 'crypto';
 import { prisma } from '@/lib/prisma';
 import { studentAuthEmail } from '@/lib/college-auth';
-import { DEPARTMENTS, ACADEMIC_YEARS } from '@/lib/college-brand';
 import { normalizeRoll } from '@/lib/exam-schedule-slots';
 import { hashPassword } from '@/lib/password';
 import { studentTakeUrlForTestId } from '@/lib/exam-builder/elevatex-exam';
@@ -84,21 +83,13 @@ export async function joinOpenExam(input: {
   token: string;
   rollNumber: string;
   password: string;
-  branch: string;
-  year: string;
+  branch?: string;
+  year?: string;
 }): Promise<JoinOpenExamResult> {
   const rollNumber = normalizeRoll(input.rollNumber);
-  const branch = input.branch.trim();
-  const year = input.year.trim();
   const password = input.password;
 
   if (!rollNumber) throw new Error('Roll number is required.');
-  if (!DEPARTMENTS.includes(branch as (typeof DEPARTMENTS)[number])) {
-    throw new Error('Select a valid department / branch.');
-  }
-  if (!ACADEMIC_YEARS.includes(year as (typeof ACADEMIC_YEARS)[number])) {
-    throw new Error('Select a valid academic year.');
-  }
 
   const exam = await prisma.exam.findUnique({
     where: { openLinkToken: input.token },
@@ -122,14 +113,17 @@ export async function joinOpenExam(input: {
   }
 
   const dsaHard = isDsaHardOpenPublishedId(exam.publishedTestId);
-  if (dsaHard && !academicYearsMatch(year, 'IV Year')) {
-    throw new Error('This coding open link is for IV Year (4th year) students only.');
-  }
 
   const { verifyRosterPassword } = await import('@/lib/auth/student-roster-gate');
   const roster = await verifyRosterPassword(rollNumber, password);
   if (!roster) {
     throw new Error('Use the roll number and password issued with your exam roster.');
+  }
+
+  const branch = roster.department?.trim() || '';
+  const year = roster.year?.trim() || '';
+  if (dsaHard && !academicYearsMatch(year, 'IV Year')) {
+    throw new Error('This coding open link is for IV Year (4th year) students only.');
   }
 
   const email = studentAuthEmail(rollNumber);
@@ -145,8 +139,9 @@ export async function joinOpenExam(input: {
         where: { id: existing.id },
         data: {
           rollNumber,
-          branch,
-          academicYear: year,
+          branch: branch || existing.branch,
+          academicYear: year || existing.academicYear,
+          fullName: existing.fullName || roster.studentName || rollNumber,
           userRole: 'student',
           passwordHash,
         },
@@ -156,9 +151,9 @@ export async function joinOpenExam(input: {
           email,
           passwordHash,
           rollNumber,
-          fullName: rollNumber,
-          branch,
-          academicYear: year,
+          fullName: roster.studentName?.trim() || rollNumber,
+          branch: branch || null,
+          academicYear: year || null,
           userRole: 'student',
         },
       });

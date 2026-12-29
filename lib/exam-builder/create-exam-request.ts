@@ -236,7 +236,7 @@ export async function createFacultyExamRequestRecord(
 
   if (input.usesSlotScheduling && scheduleSlotsForDb?.length) {
     const saved = await persistSlotRoster(admin, requestId, scheduleSlotsForDb);
-    if (saved.saved !== saved.imported) {
+    if (saved.saved !== saved.imported || saved.saved === 0) {
       throw new Error(
         `Roster save was incomplete: imported ${saved.imported}, saved ${saved.saved}.`,
       );

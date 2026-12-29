@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - fix/roster-auth-ci
+      - fix/student-login-roll-password
+      - main
   pull_request:
     branches:
       - production-cicd-setup

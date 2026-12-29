@@ -6,7 +6,6 @@ import { classifyDatabaseError } from '@/lib/db/rds-connectivity';
 import { getAuthSetupErrors } from '@/lib/auth/config-check';
 import { prisma } from '@/lib/prisma';
 import { createStudentSessionId } from '@/lib/student-session-cookie';
-import { COLLEGE } from '@/lib/college-brand';
 import { ensureRosterStudentAccount } from '@/lib/auth/student-roster-gate';
 
 export { copyAuthSessionCookiesToResponse } from '@/lib/auth/copy-auth-session-cookies';
@@ -14,8 +13,6 @@ export { copyAuthSessionCookiesToResponse } from '@/lib/auth/copy-auth-session-c
 export type StudentSignInInput = {
   rollNumber: string;
   password: string;
-  department?: string;
-  year?: string;
   /** Set after open-link join already authenticated the student. */
   openJoinProof?: string;
   /** Open-link exams: take over any stale device lock for this roll. */
@@ -44,8 +41,6 @@ export async function runStudentCredentialSignIn(
 
   const rollNumber = normalizeRoll(input.rollNumber);
   const password = input.password ?? '';
-  const department = input.department?.trim() ?? '';
-  const year = input.year?.trim() ?? '';
   const openJoinProof = input.openJoinProof?.trim() ?? '';
 
   if (!rollNumber) {
@@ -63,8 +58,6 @@ export async function runStudentCredentialSignIn(
       const rostered = await ensureRosterStudentAccount({
         rollNumber,
         password,
-        department,
-        year,
       });
       if (rostered.error) return { error: rostered.error };
     } catch (err) {
@@ -83,7 +76,6 @@ export async function runStudentCredentialSignIn(
       rollNumber,
       password: password || 'open-join',
       openJoinProof: openJoinProof || undefined,
-      year: year || undefined,
       redirect: false,
     });
   } catch (err) {
@@ -148,18 +140,6 @@ export async function runStudentCredentialSignIn(
     return {
       error: 'Could not start your session. Wait a moment and try signing in again.',
     };
-  }
-
-  if (department || year) {
-    await prisma.user.update({
-      where: { id: user.id },
-      data: {
-        branch: department || undefined,
-        academicYear: year || undefined,
-        college: COLLEGE.shortName,
-        userRole: 'student',
-      },
-    });
   }
 
   return { userId: user.id, email: user.email, sessionId };

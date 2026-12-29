@@ -4,22 +4,9 @@ import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import { AuthCard } from '@/components/auth/auth-card';
-import {
-  FormField,
-  portalInputClass,
-  portalSelectContentClass,
-  portalSelectItemClass,
-  portalSelectTriggerClass,
-} from '@/components/auth/form-field';
-import { ACADEMIC_YEARS, COLLEGE, DEPARTMENTS } from '@/lib/college-brand';
+import { FormField, portalInputClass } from '@/components/auth/form-field';
+import { COLLEGE } from '@/lib/college-brand';
 import { validatePassword, validateRollNumber } from '@/lib/college-auth';
 import { StatusAlert } from '@/components/ui/status-alert';
 
@@ -30,12 +17,9 @@ export default function OpenExamJoinPage() {
   const [title, setTitle] = useState('Open exam');
   const [duration, setDuration] = useState<number | null>(null);
   const [kind, setKind] = useState<'exam' | 'dsa_hard_open'>('exam');
-  const [yearRestriction, setYearRestriction] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [rollNumber, setRollNumber] = useState('');
   const [password, setPassword] = useState('');
-  const [branch, setBranch] = useState('');
-  const [year, setYear] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -48,9 +32,7 @@ export default function OpenExamJoinPage() {
         error?: string;
         title?: string;
         duration?: number;
-        requiresPassword?: boolean;
         kind?: 'exam' | 'dsa_hard_open';
-        yearRestriction?: string | null;
       };
       if (cancelled) return;
       if (!res.ok) {
@@ -60,10 +42,6 @@ export default function OpenExamJoinPage() {
       setTitle(json.title ?? 'Open exam');
       setDuration(json.duration ?? null);
       setKind(json.kind === 'dsa_hard_open' ? 'dsa_hard_open' : 'exam');
-      setYearRestriction(json.yearRestriction ?? null);
-      if (json.yearRestriction === 'IV Year' || json.kind === 'dsa_hard_open') {
-        setYear('IV Year');
-      }
     })().catch(() => {
       if (!cancelled) setLoadError('Could not load this exam link.');
     });
@@ -80,8 +58,6 @@ export default function OpenExamJoinPage() {
     const passErr = validatePassword(password);
     if (rollErr) errs.rollNumber = rollErr;
     if (passErr) errs.password = passErr;
-    if (!branch) errs.branch = 'Select your department';
-    if (!year) errs.year = 'Select your year';
     setFieldErrors(errs);
     if (Object.keys(errs).length) return;
 
@@ -92,10 +68,8 @@ export default function OpenExamJoinPage() {
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
         body: JSON.stringify({
-          rollNumber: rollNumber.trim(),
+          rollNumber: rollNumber.trim().toUpperCase(),
           password,
-          branch,
-          year,
         }),
       });
       const json = (await res.json().catch(() => ({}))) as {
@@ -126,8 +100,8 @@ export default function OpenExamJoinPage() {
           title={title}
           description={
             kind === 'dsa_hard_open'
-              ? `${COLLEGE.rce} hard coding open link. IV Year students only — sign in with roll number, exam password, and department.`
-              : `${COLLEGE.rce} open exam link. Sign in with your roll number, the default password, branch, and year.`
+              ? `${COLLEGE.rce} hard coding open link. Sign in with your roll number and examination password.`
+              : `${COLLEGE.rce} open exam link. Sign in with your roll number and examination password.`
           }
         >
           <form onSubmit={onSubmit} className="space-y-5">
@@ -160,12 +134,8 @@ export default function OpenExamJoinPage() {
 
             <FormField
               id="password"
-              label="Password"
-              hint={
-                kind === 'dsa_hard_open'
-                  ? 'Use the open-link exam password from faculty (or your student login password if you already have an account).'
-                  : 'New students: use the exam password from faculty. Returning students: exam password or your student login password.'
-              }
+              label="Examination password"
+              hint="Use the password issued with your exam roster."
               error={fieldErrors.password}
             >
               <Input
@@ -178,47 +148,6 @@ export default function OpenExamJoinPage() {
                 required
               />
             </FormField>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <FormField label="Department / branch" error={fieldErrors.branch}>
-                <Select value={branch} onValueChange={setBranch}>
-                  <SelectTrigger className={portalSelectTriggerClass}>
-                    <SelectValue placeholder="Select department" />
-                  </SelectTrigger>
-                  <SelectContent className={portalSelectContentClass}>
-                    {DEPARTMENTS.map((d) => (
-                      <SelectItem key={d} value={d} className={portalSelectItemClass}>
-                        {d}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </FormField>
-              <FormField
-                label="Academic year"
-                error={fieldErrors.year}
-                hint={yearRestriction === 'IV Year' ? 'Locked to IV Year for this coding open link.' : undefined}
-              >
-                <Select
-                  value={year}
-                  onValueChange={setYear}
-                  disabled={yearRestriction === 'IV Year'}
-                >
-                  <SelectTrigger className={portalSelectTriggerClass}>
-                    <SelectValue placeholder="Select year" />
-                  </SelectTrigger>
-                  <SelectContent className={portalSelectContentClass}>
-                    {(yearRestriction === 'IV Year' ? (['IV Year'] as const) : ACADEMIC_YEARS).map(
-                      (y) => (
-                        <SelectItem key={y} value={y} className={portalSelectItemClass}>
-                          {y}
-                        </SelectItem>
-                      ),
-                    )}
-                  </SelectContent>
-                </Select>
-              </FormField>
-            </div>
 
             <Button
               type="submit"

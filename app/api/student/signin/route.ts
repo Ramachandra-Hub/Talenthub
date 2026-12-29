@@ -12,8 +12,6 @@ export async function POST(request: NextRequest) {
   let body: {
     rollNumber?: string;
     password?: string;
-    department?: string;
-    year?: string;
   };
   try {
     body = (await request.json()) as typeof body;
@@ -28,8 +26,6 @@ export async function POST(request: NextRequest) {
     const result = await runStudentCredentialSignIn({
       rollNumber: body.rollNumber ?? '',
       password: body.password ?? '',
-      department: body.department,
-      year: body.year,
     });
 
     if ('error' in result) {

@@ -18,8 +18,6 @@ export async function POST(request: NextRequest, context: Params) {
   let body: {
     rollNumber?: string;
     password?: string;
-    branch?: string;
-    year?: string;
   };
   try {
     body = (await request.json()) as typeof body;
@@ -35,16 +33,12 @@ export async function POST(request: NextRequest, context: Params) {
       token,
       rollNumber: body.rollNumber ?? '',
       password: body.password ?? '',
-      branch: body.branch ?? '',
-      year: body.year ?? '',
     });
 
     const openJoinProof = createOpenJoinProof(joined.userId);
     const signed = await runStudentCredentialSignIn({
       rollNumber: joined.rollNumber,
       password: body.password ?? '',
-      department: body.branch,
-      year: body.year,
       openJoinProof,
       forceClaimSession: true,
     });

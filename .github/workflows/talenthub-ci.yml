@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - production-cicd-setup
+      - fix/student-login-roll-password
   pull_request:
     branches:
       - main

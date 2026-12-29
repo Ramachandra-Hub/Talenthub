@@ -6,23 +6,10 @@ import { useSearchParams } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import { AuthCard } from '@/components/auth/auth-card';
 import { StudentLoginIntro } from '@/components/auth/student-login-intro';
-import {
-  FormField,
-  portalInputClass,
-  portalSelectContentClass,
-  portalSelectItemClass,
-  portalSelectTriggerClass,
-} from '@/components/auth/form-field';
-import { ACADEMIC_YEARS, COLLEGE, DEPARTMENTS } from '@/lib/college-brand';
+import { FormField, portalInputClass } from '@/components/auth/form-field';
+import { COLLEGE } from '@/lib/college-brand';
 import { validatePassword, validateRollNumber } from '@/lib/college-auth';
 import { useStudentSignIn } from '@/components/auth/use-student-sign-in';
 import { isSignupDisabled } from '@/lib/auth-features';
@@ -45,8 +32,6 @@ function StudentLoginForm() {
   const { signIn, loading, error, setError } = useStudentSignIn();
   const [rollNumber, setRollNumber] = useState('');
   const [password, setPassword] = useState('');
-  const [department, setDepartment] = useState('');
-  const [year, setYear] = useState('');
   const [remember, setRemember] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
@@ -74,22 +59,19 @@ function StudentLoginForm() {
     const passErr = validatePassword(password);
     if (rollErr) errs.rollNumber = rollErr;
     if (passErr) errs.password = passErr;
-    if (!department) errs.department = 'Select your department';
-    if (!year) errs.year = 'Select your year';
     setFieldErrors(errs);
     if (Object.keys(errs).length) return;
 
+    const normalizedRoll = rollNumber.trim().toUpperCase();
     if (remember) {
-      localStorage.setItem(REMEMBER_KEY, rollNumber.trim());
+      localStorage.setItem(REMEMBER_KEY, normalizedRoll);
     } else {
       localStorage.removeItem(REMEMBER_KEY);
     }
 
     await signIn({
-      rollNumber: rollNumber.trim(),
+      rollNumber: normalizedRoll,
       password,
-      department,
-      year,
       redirectTo: postLogin,
     });
   };
@@ -109,12 +91,12 @@ function StudentLoginForm() {
 
             <AuthCard
               title="Student sign in"
-              description={`Enter your ${COLLEGE.rce} credentials. Your roll number must be on the exam roster. Use the password issued with that roster.`}
+              description={`Enter your ${COLLEGE.rce} roll number and the examination password issued with your roster.`}
             >
               <form onSubmit={onSubmit} className="space-y-5">
                 {notice === 'signup_closed' ? (
                   <StatusAlert variant="info">
-                    New registrations are closed. Sign in with credentials issued by your department.
+                    New registrations are closed. Sign in with the roll number and password issued for your examination.
                   </StatusAlert>
                 ) : null}
 
@@ -122,7 +104,7 @@ function StudentLoginForm() {
 
                 <div className="rounded-xl border border-slate-200/90 bg-slate-50/60 px-4 py-3.5">
                   <p className="text-xs font-bold uppercase tracking-[0.12em] text-[#1e3a5f]">
-                    Step 1 · Identity
+                    Examination credentials
                   </p>
                   <p className="text-xs text-slate-600 mt-1 leading-relaxed">
                     Use the roll / registration number printed on your college ID and the password
@@ -133,7 +115,7 @@ function StudentLoginForm() {
                 <FormField
                   id="rollNumber"
                   label="Roll number / registration number"
-                  hint="Example format: 21CS001 — must match your roster entry exactly"
+                  hint="Must match your roster entry. Letters are stored in uppercase."
                   error={fieldErrors.rollNumber}
                 >
                   <Input
@@ -150,7 +132,7 @@ function StudentLoginForm() {
                 <FormField
                   id="password"
                   label="Examination password"
-                  hint="Issued by Training & Placement or your department — not your email password"
+                  hint="Issued by Training & Placement or the examination cell"
                   error={fieldErrors.password}
                 >
                   <Input
@@ -158,55 +140,12 @@ function StudentLoginForm() {
                     type="password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Enter your password"
+                    placeholder="Enter your examination password"
                     className={portalInputClass}
                     autoComplete="current-password"
                     required
                   />
                 </FormField>
-
-                <div className="rounded-xl border border-slate-200 bg-gradient-to-br from-slate-50/95 to-white p-4 sm:p-5 space-y-4 shadow-inner shadow-slate-900/[0.02]">
-                  <div>
-                    <p className="text-xs font-bold uppercase tracking-[0.12em] text-[#1e3a5f]">
-                      Step 2 · Academic profile
-                    </p>
-                    <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                      These must match your college records so the correct examination roster and
-                      slot are applied to your account.
-                    </p>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5">
-                    <FormField label="Department / branch" error={fieldErrors.department}>
-                      <Select value={department} onValueChange={setDepartment}>
-                        <SelectTrigger className={portalSelectTriggerClass}>
-                          <SelectValue placeholder="Select department" />
-                        </SelectTrigger>
-                        <SelectContent className={portalSelectContentClass}>
-                          {DEPARTMENTS.map((d) => (
-                            <SelectItem key={d} value={d} className={portalSelectItemClass}>
-                              {d}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </FormField>
-
-                    <FormField label="Academic year" error={fieldErrors.year}>
-                      <Select value={year} onValueChange={setYear}>
-                        <SelectTrigger className={portalSelectTriggerClass}>
-                          <SelectValue placeholder="Select year" />
-                        </SelectTrigger>
-                        <SelectContent className={portalSelectContentClass}>
-                          {ACADEMIC_YEARS.map((y) => (
-                            <SelectItem key={y} value={y} className={portalSelectItemClass}>
-                              {y}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </FormField>
-                  </div>
-                </div>
 
                 <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between pt-0.5">
                   <label className="flex items-center gap-2.5 text-sm font-medium text-slate-800 cursor-pointer select-none">
@@ -230,7 +169,7 @@ function StudentLoginForm() {
                   disabled={loading}
                   className="w-full h-12 text-base font-semibold rounded-xl bg-gradient-to-r from-[#1e3a5f] to-[#16304f] hover:from-[#16304f] hover:to-[#0f2844] text-white shadow-lg shadow-[#1e3a5f]/20 transition-all"
                 >
-                  {loading ? 'Signing in…' : 'Continue to examinations →'}
+                  {loading ? 'Signing in…' : 'Continue to dashboard →'}
                 </Button>
 
                 {signupOpen ? (

@@ -7,7 +7,6 @@ type SignInOptions = {
   email: string;
   password: string;
   redirectTo?: string;
-  metadata?: Record<string, string>;
 };
 
 export function useCollegeSignIn() {
@@ -16,7 +15,7 @@ export function useCollegeSignIn() {
   const [error, setError] = useState<string | null>(null);
 
   const signIn = useCallback(
-    async ({ email, password, redirectTo = '/home', metadata }: SignInOptions) => {
+    async ({ email, password, redirectTo = '/home' }: SignInOptions) => {
       setError(null);
       setLoading(true);
       try {
@@ -25,10 +24,8 @@ export function useCollegeSignIn() {
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
           body: JSON.stringify({
-            rollNumber: email,
+            rollNumber: email.trim().toUpperCase(),
             password,
-            department: metadata?.department,
-            year: metadata?.year,
           }),
         });
         const json = (await res.json().catch(() => ({}))) as { error?: string };
