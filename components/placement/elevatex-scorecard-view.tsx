@@ -69,9 +69,15 @@ export function ElevateXScorecardView({ scorecard, compact, className }: Elevate
             </p>
           </div>
           <div className="text-right">
-            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Overall</p>
+            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+              Percentage of marks acquired
+            </p>
             <p className={cn('font-bold text-[#0c2340] mt-1 tabular-nums', compact ? 'text-3xl' : 'text-5xl')}>
-              {formatScorePercentLabel(scorecard.percentage)}
+              {formatScorePercentLabel(
+                scorecard.totalMarks > 0
+                  ? (scorecard.earnedMarks / scorecard.totalMarks) * 100
+                  : scorecard.percentage,
+              )}
             </p>
             <p className="text-sm text-slate-600 mt-1 tabular-nums">
               {formatMarks(scorecard.earnedMarks)} / {formatMarks(scorecard.totalMarks)} marks
@@ -86,7 +92,7 @@ export function ElevateXScorecardView({ scorecard, compact, className }: Elevate
             badgeClass={readinessClass}
             subtitle={
               isExamReport
-                ? scorecard.sections.map((s) => s.name).join(' · ') || 'Selected exam subjects'
+                ? (scorecard.sections ?? []).map((s) => s.name).join(' · ') || 'Selected exam subjects'
                 : `${formatScorePercentLabel(scorecard.percentage)} composite`
             }
           />
@@ -98,7 +104,7 @@ export function ElevateXScorecardView({ scorecard, compact, className }: Elevate
           {isExamReport ? (
             <RatingTile
               label="Subjects"
-              value={scorecard.sections.map((s) => s.name).join(', ') || String(scorecard.sections.length)}
+              value={(scorecard.sections ?? []).map((s) => s.name).join(', ') || String((scorecard.sections ?? []).length)}
               badgeClass="bg-indigo-600"
               subtitle="Only subjects selected for this exam"
             />
@@ -134,7 +140,7 @@ export function ElevateXScorecardView({ scorecard, compact, className }: Elevate
               {isExamReport ? 'Subject-wise performance' : 'Section-wise performance'}
             </h3>
         <div className="space-y-3">
-          {scorecard.sections.map((s) => (
+          {(scorecard.sections ?? []).map((s) => (
             <div key={s.sectionId} className="rounded-lg border border-slate-200 p-4 bg-white">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="font-semibold text-slate-900">{s.name}</p>
@@ -219,13 +225,13 @@ export function ElevateXScorecardView({ scorecard, compact, className }: Elevate
       <div className="grid md:grid-cols-2 gap-6">
         <Card className={cn('shadow-md border-slate-200', compact ? 'p-4' : 'p-6')}>
           <h3 className="text-base font-bold text-emerald-700 mb-3">Strengths</h3>
-          {scorecard.strengths.length === 0 ? (
+          {(scorecard.strengths ?? []).length === 0 ? (
             <p className="text-sm text-slate-500">
               Keep building — practice more sections to surface strengths.
             </p>
           ) : (
             <ul className="space-y-2 text-sm text-slate-700">
-              {scorecard.strengths.map((s, i) => (
+              {(scorecard.strengths ?? []).map((s, i) => (
                 <li key={i} className="flex gap-2">
                   <span className="text-emerald-600">●</span>
                   <span>{s}</span>
@@ -237,11 +243,11 @@ export function ElevateXScorecardView({ scorecard, compact, className }: Elevate
 
         <Card className={cn('shadow-md border-slate-200', compact ? 'p-4' : 'p-6')}>
           <h3 className="text-base font-bold text-amber-700 mb-3">Areas to improve</h3>
-          {scorecard.weaknesses.length === 0 ? (
+          {(scorecard.weaknesses ?? []).length === 0 ? (
             <p className="text-sm text-slate-500">No weak sections in this attempt — great work!</p>
           ) : (
             <ul className="space-y-2 text-sm text-slate-700">
-              {scorecard.weaknesses.map((s, i) => (
+              {(scorecard.weaknesses ?? []).map((s, i) => (
                 <li key={i} className="flex gap-2">
                   <span className="text-amber-600">●</span>
                   <span>{s}</span>
@@ -254,11 +260,11 @@ export function ElevateXScorecardView({ scorecard, compact, className }: Elevate
 
       <Card className={cn('shadow-md border-slate-200', compact ? 'p-4' : 'p-6')}>
         <h3 className="text-base font-bold text-slate-900 mb-3">AI recommendations</h3>
-        {scorecard.recommendations.length === 0 ? (
+        {(scorecard.recommendations ?? []).length === 0 ? (
           <p className="text-sm text-slate-500">Solid run — repeat the assessment next month to track progress.</p>
         ) : (
           <ul className="space-y-2 text-sm text-slate-700 list-disc pl-5">
-            {scorecard.recommendations.map((r, i) => (
+            {(scorecard.recommendations ?? []).map((r, i) => (
               <li key={i}>{r}</li>
             ))}
           </ul>

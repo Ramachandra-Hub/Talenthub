@@ -114,7 +114,7 @@ export default function OpenExamJoinPage() {
             {duration ? <p className="text-sm text-slate-600">Duration: {duration} minutes</p> : null}
             {guestJoin ? (
               <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700">
-                50 multiple-choice questions from basic to advanced, then 5 coding problems. Choose C, Python, Java, or JavaScript. Your individual report is shown after you submit.
+                Section A: 30 multiple-choice questions, 2 marks each, no negative marking (60 marks, 30 min). Section B: six programs — two Easy, two Moderate and two Difficult (90 marks, 60 min). Use C, C++, Java, or Python. Both sections are compulsory. Your individual report, with marks and percentage, is shown after you submit.
               </p>
             ) : null}
             {kind === 'dsa_hard_open' ? (

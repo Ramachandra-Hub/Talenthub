@@ -23,6 +23,8 @@ export type LiveBoardEntry = {
   roll_number: string;
   student_name: string;
   score: number;
+  earned_marks?: number | null;
+  total_marks?: number | null;
   status: string;
   submitted_at: string | null;
   updated_at: string;
@@ -659,6 +661,8 @@ export async function buildLiveExamBoard(
       roll_number: roll,
       student_name: displayName,
       score: a.score,
+      earned_marks: a.earned_marks ?? null,
+      total_marks: a.total_marks ?? null,
       status: isDone ? 'completed' : a.status,
       submitted_at: isDone ? a.completed_at ?? a.created_at : null,
       updated_at: a.completed_at ?? a.created_at,

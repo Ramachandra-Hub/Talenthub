@@ -16,6 +16,8 @@ import {
 import { encodeElevateXScorecardAnswers, parseElevateXScorecardFromAnswers } from '@/lib/placement/scorecard-payload';
 import { sanitizeAnswersForPersist } from '@/lib/exam-v2/sanitize-answers';
 import type { PlacementScorecard } from '@/lib/placement/types';
+import { gradeOpenLinkAttempt, readOpenLinkAnswers } from '@/lib/placement/open-link-grade';
+import { normalizePlacementScorecard } from '@/lib/placement/scorecard-payload';
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 /** Time allowed after the duration runs out for retries on weak connections. */
@@ -286,10 +288,34 @@ export async function submitElevateXAttempt(
   body: { answers?: unknown; reason?: unknown },
 ): Promise<SubmitOutcome> {
   const incoming = asObject(body.answers);
-  const card = parseElevateXScorecardFromAnswers(incoming);
+  let card = parseElevateXScorecardFromAnswers(incoming);
+  const openLinkAnswers = exam.config.paper === 'open-link' ? readOpenLinkAnswers(incoming.__openLink) : null;
+  if (openLinkAnswers) {
+    card = await gradeOpenLinkAttempt({
+      candidate: {
+        ...(card?.candidate ?? {
+          fullName: exam.fullName,
+          hallTicket: exam.rollNumber,
+          departmentId: exam.departmentId,
+          startedAt: new Date().toISOString(),
+          seed: exam.attemptId,
+          technicalFormat: 'mcq',
+        }),
+        fullName: exam.fullName,
+        hallTicket: exam.rollNumber,
+        departmentId: exam.departmentId,
+        openLinkPaper: true,
+      },
+      questions: exam.config.mcqQuestions,
+      problems: exam.config.programmingProblems,
+      answers: openLinkAnswers,
+      startedAt: card?.startedAt ?? new Date().toISOString(),
+    });
+  }
   if (!card || !Array.isArray(card.sections) || !card.candidate || typeof card.percentage !== 'number') {
     return { ok: false, status: 400, error: 'Your answers could not be read. Please try submitting again.' };
   }
+  card = normalizePlacementScorecard(card);
   const attempt = (await findElevateXAttempt(exam)) ?? (await startElevateXAttempt(exam));
   if (!attempt) return { ok: false, status: 409, error: 'This examination has closed.' };
   if (attempt.completed && !canFinishElevateX(exam, attempt)) {
@@ -303,9 +329,8 @@ export async function submitElevateXAttempt(
   const spent = elapsed(exam, attempt);
   const now = new Date();
   const score = pct(card.percentage);
-  const { reportKind: _ignored, ...rest } = card;
   const scorecard: PlacementScorecard = {
-    ...rest,
+    ...card,
     percentage: score,
     startedAt: attempt.startedAt.toISOString(),
     completedAt: now.toISOString(),

@@ -10,6 +10,8 @@ export type RollupAttempt = {
   test_id: string | null;
   test_name: string;
   score: number;
+  earned_marks?: number | null;
+  total_marks?: number | null;
   status: string;
   created_at: string;
   completed_at: string | null;

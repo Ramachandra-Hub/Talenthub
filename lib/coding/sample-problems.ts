@@ -25,6 +25,8 @@ export type ProgrammingProblem = {
   examPurpose?: string;
   /** Used on Submit to grade (includes sample). */
   testCases: ProgrammingTestCase[];
+  /** Marks for this problem when the paper assigns them (open-link pattern). */
+  marks?: number;
 };
 
 function normalizeOutput(text: string): string {

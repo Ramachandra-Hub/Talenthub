@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { formatScorePercentLabel } from '@/lib/format-score';
+import { formatMarks, formatScorePercentLabel } from '@/lib/format-score';
 import { cn } from '@/lib/utils';
 import { ADMIN_EXAM_TYPE_META } from '@/lib/admin/exam-type';
 import { downloadTestReportPdf } from '@/lib/admin/export-test-report-pdf';
@@ -43,6 +43,8 @@ type LiveBoardEntry = {
   roll_number: string;
   student_name: string;
   score: number;
+  earned_marks?: number | null;
+  total_marks?: number | null;
   status: string;
   submitted_at: string | null;
   updated_at: string;
@@ -214,6 +216,11 @@ function PodiumCard({
       >
         {formatScorePercentLabel(entry.score)}
       </p>
+      {entry.total_marks ? (
+        <p className="text-[10px] font-semibold text-amber-100/90 tabular-nums">
+          {formatMarks(entry.earned_marks)} / {formatMarks(entry.total_marks)} marks
+        </p>
+      ) : null}
       <p className="text-[10px] text-violet-200/70 mt-1">{submitted}</p>
     </div>
   );
@@ -613,11 +620,11 @@ export function LiveExamDashboard({ deferPollMs = 0 }: LiveExamDashboardProps) {
               ) : null}
 
               <div className="rounded-2xl border border-white/15 bg-black/25 overflow-hidden backdrop-blur-sm">
-                <div className="hidden sm:grid sm:grid-cols-[3rem_1fr_7rem_5rem_6rem_8rem] gap-2 px-4 py-3 bg-gradient-to-r from-amber-500/20 via-amber-400/10 to-transparent text-xs font-bold uppercase tracking-wider text-amber-100/95 border-b border-white/10">
+                <div className="hidden sm:grid sm:grid-cols-[3rem_1fr_7rem_8rem_6rem_8rem] gap-2 px-4 py-3 bg-gradient-to-r from-amber-500/20 via-amber-400/10 to-transparent text-xs font-bold uppercase tracking-wider text-amber-100/95 border-b border-white/10">
                   <span>#</span>
                   <span>Student</span>
                   <span>Roll</span>
-                  <span className="text-right">Score</span>
+                  <span className="text-right">Marks</span>
                   <span className="text-right">Status</span>
                   <span className="text-right">Time</span>
                 </div>
@@ -650,7 +657,7 @@ export function LiveExamDashboard({ deferPollMs = 0 }: LiveExamDashboardProps) {
                           )}
                           onClick={() => canReport && openFullReport(entry)}
                         >
-                          <div className="sm:grid sm:grid-cols-[3rem_1fr_7rem_5rem_6rem_8rem] sm:gap-2 sm:items-center">
+                          <div className="sm:grid sm:grid-cols-[3rem_1fr_7rem_8rem_6rem_8rem] sm:gap-2 sm:items-center">
                             <span
                               className={cn(
                                 'text-lg font-black tabular-nums',
@@ -681,7 +688,12 @@ export function LiveExamDashboard({ deferPollMs = 0 }: LiveExamDashboardProps) {
                                     : 'text-rose-300',
                               )}
                             >
-                              {formatScorePercentLabel(entry.score)}
+                              {entry.total_marks ? (
+                                <span className="block">
+                                  {formatMarks(entry.earned_marks)} / {formatMarks(entry.total_marks)}
+                                </span>
+                              ) : null}
+                              <span className="block text-sm font-bold">{formatScorePercentLabel(entry.score)}</span>
                               {!entry.submitted_at && showingLive && entry.score > 0 ? (
                                 <span className="block text-[9px] font-semibold uppercase tracking-wider text-cyan-200/80">
                                   Live

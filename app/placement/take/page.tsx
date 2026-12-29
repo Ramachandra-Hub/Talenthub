@@ -358,6 +358,14 @@ export default function PlacementTakePage() {
         const answers = encodeElevateXScorecardAnswers(scorecard, {
           __proctor: (forced ?? proctorSnapshot(proctorSessionIdRef.current, reason)) as unknown as Record<string, unknown>,
         });
+        if (current.candidate.openLinkPaper || current.fixedMcqs?.length) {
+          const technical = current.sectionStates.technical;
+          const programming = current.sectionStates.programming;
+          answers.__openLink = {
+            mcqAnswers: technical?.kind === 'technical' ? technical.mcq?.answers ?? {} : {},
+            coding: programming?.kind === 'coding' ? programming.submissions : {},
+          };
+        }
         const result = await submitElevateXAttempt(liveAttemptIdRef.current, answers, reason);
         if (!result.ok) {
           setSignedOut(Boolean(result.signedOut));
@@ -806,7 +814,7 @@ export default function PlacementTakePage() {
                 </p>
                 <h2 className="text-xl font-bold text-slate-900 mt-1">{currentSection.name}</h2>
                 <p className="text-sm text-slate-600 mt-1">
-                  {currentSection.id === 'technical'
+                  {currentSection.id === 'technical' && !session.candidate.openLinkPaper && !session.fixedMcqs?.length
                     ? describeTechnicalSection(
                         session.candidate.technicalFormat,
                         dept?.name ?? session.candidate.departmentId,
@@ -842,8 +850,8 @@ export default function PlacementTakePage() {
               problems={sectionState.problems}
               submissions={sectionState.submissions}
               defaultLanguage={session.candidate.programmingDefaultLanguage ?? 'c'}
-              allowedLanguages={session.fixedMcqs?.length ? ['c', 'python', 'java', 'javascript'] : undefined}
-              sectionTitle={session.fixedMcqs?.length ? 'Coding problems' : 'C Language Coding'}
+              allowedLanguages={session.fixedMcqs?.length ? ['c', 'cpp', 'java', 'python'] : undefined}
+              sectionTitle={session.fixedMcqs?.length ? 'Section B · Programming' : 'C Language Coding'}
               onSubmissionChange={saveCodingSubmission}
             />
           ) : sectionState?.kind === 'speaking' ? (

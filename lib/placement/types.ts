@@ -88,6 +88,8 @@ export type PlacementCandidate = {
   examDurationSec?: number;
   /** Default language for the Programming section (admin). */
   programmingDefaultLanguage?: 'c' | 'python';
+  /** Open-link paper scored with the technical-assessment mark scheme. */
+  openLinkPaper?: boolean;
 };
 
 export type PlacementMcqAnswerMap = Record<string, string | null>;

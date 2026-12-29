@@ -18,6 +18,7 @@ import type {
   PlacementSession,
   PlacementSpeakingResponse,
 } from '@/lib/placement/types';
+import { isOpenLinkSession, scoreOpenLinkSession } from '@/lib/placement/open-link-scoring';
 
 function clamp(n: number, min = 0, max = 100): number {
   if (!Number.isFinite(n)) return min;
@@ -195,6 +196,7 @@ export function computePlacementScorecard(
   session: PlacementSession,
   generatedAt: string = new Date().toISOString(),
 ): PlacementScorecard {
+  if (isOpenLinkSession(session)) return scoreOpenLinkSession(session, generatedAt);
   const sections: PlacementSectionScore[] = [];
   const activeIds =
     session.activeSectionIds?.length

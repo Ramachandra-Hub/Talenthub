@@ -1,22 +1,113 @@
 import { describe, expect, it } from 'vitest';
-import { buildOpenLinkMcqs, OPEN_LINK_CODING_COUNT, OPEN_LINK_MCQ_COUNT, openLinkCodingProblems } from '@/lib/placement/open-link-paper';
+import {
+  buildOpenLinkMcqs,
+  OPEN_LINK_CODING_COUNT,
+  OPEN_LINK_MCQ_COUNT,
+  OPEN_LINK_TOTAL_MARKS,
+  openLinkCodingProblems,
+} from '@/lib/placement/open-link-paper';
+import { buildOpenLinkScorecard, scoreOpenLinkCoding, scoreOpenLinkMcqs } from '@/lib/placement/open-link-scoring';
+import { normalizePlacementScorecard } from '@/lib/placement/scorecard-payload';
 import { guestRollForEmail, validateOpenLinkGuest } from '@/lib/exams/open-link-guest';
+import type { PlacementCandidate } from '@/lib/placement/types';
+
+const candidate: PlacementCandidate = {
+  fullName: 'Ada Student',
+  hallTicket: 'OLTEST',
+  departmentId: 'cse',
+  startedAt: '2026-12-29T08:00:00.000Z',
+  seed: 'seed',
+  technicalFormat: 'mcq',
+  openLinkPaper: true,
+};
 
 describe('open-link ElevateX paper', () => {
-  it('builds 50 MCQs from basic to advanced and 5 coding problems', () => {
+  it('builds the technical-assessment pattern: 30 MCQs and 6 programs', () => {
     const questions = buildOpenLinkMcqs('exam-seed');
     expect(questions).toHaveLength(OPEN_LINK_MCQ_COUNT);
-    const rank = { easy: 0, medium: 1, hard: 2 };
-    for (let i = 1; i < questions.length; i++) {
-      expect(rank[questions[i]!.difficulty]).toBeGreaterThanOrEqual(rank[questions[i - 1]!.difficulty]);
-    }
+    expect(questions.every((q) => q.options?.length === 4)).toBe(true);
     expect(new Set(questions.map((q) => q.question_text)).size).toBe(OPEN_LINK_MCQ_COUNT);
     expect(buildOpenLinkMcqs('exam-seed').map((q) => q.question_text)).toEqual(questions.map((q) => q.question_text));
 
     const problems = openLinkCodingProblems();
     expect(problems).toHaveLength(OPEN_LINK_CODING_COUNT);
-    expect(problems.map((p) => p.difficulty)).toEqual(['Easy', 'Easy', 'Medium', 'Medium', 'Hard']);
+    expect(problems.map((p) => p.marks)).toEqual([10, 10, 15, 15, 20, 20]);
+    expect(problems.reduce((sum, p) => sum + (p.marks ?? 0), 0)).toBe(90);
+    expect(OPEN_LINK_TOTAL_MARKS).toBe(150);
     expect(problems.every((p) => p.testCases.length >= 3)).toBe(true);
+  });
+
+  it('scores answers with 2 marks per correct MCQ and full program marks only when every test passes', () => {
+    const questions = buildOpenLinkMcqs('exam-seed');
+    const answers = Object.fromEntries(questions.map((q, i) => [q.id, i < 15 ? q.correct_answer : '']));
+    const mcq = scoreOpenLinkMcqs(questions, answers);
+    expect(mcq.earned).toBe(30);
+    expect(mcq.marks).toBe(60);
+
+    const problems = openLinkCodingProblems();
+    const coding = scoreOpenLinkCoding(problems, {
+      [problems[0]!.id]: {
+        problemId: problems[0]!.id,
+        language: 'c',
+        sourceCode: 'int main(){return 0;}',
+        passedCases: 1,
+        totalCases: problems[0]!.testCases.length,
+        lastRunAt: '2026-12-29T08:10:00.000Z',
+      },
+      [problems[1]!.id]: {
+        problemId: problems[1]!.id,
+        language: 'python',
+        sourceCode: 'print(1)',
+        passedCases: problems[1]!.testCases.length,
+        totalCases: problems[1]!.testCases.length,
+        lastRunAt: '2026-12-29T08:10:00.000Z',
+      },
+    });
+    expect(coding.earned).toBe(10);
+    expect(coding.problemResults[0]?.earned).toBe(0);
+
+    const card = buildOpenLinkScorecard({
+      candidate,
+      questions,
+      answers,
+      problems,
+      submissions: {
+        [problems[1]!.id]: {
+          problemId: problems[1]!.id,
+          language: 'python',
+          sourceCode: 'print(1)',
+          passedCases: problems[1]!.testCases.length,
+          totalCases: problems[1]!.testCases.length,
+          lastRunAt: '2026-12-29T08:10:00.000Z',
+        },
+      },
+      startedAt: candidate.startedAt,
+      completedAt: '2026-12-29T09:00:00.000Z',
+    });
+    expect(card.earnedMarks).toBe(40);
+    expect(card.totalMarks).toBe(150);
+    expect(card.percentage).toBe(26.67);
+  });
+
+  it('fills a blank report percentage from earned and total marks', () => {
+    const normalized = normalizePlacementScorecard({
+      candidate,
+      startedAt: candidate.startedAt,
+      completedAt: candidate.startedAt,
+      totalElapsedSec: 0,
+      totalMarks: 150,
+      earnedMarks: 45,
+      percentage: undefined as unknown as number,
+      employabilityScore: 0,
+      technicalRating: 0,
+      communicationRating: 0,
+      placementReadiness: 'Needs work',
+      sections: [],
+      strengths: [],
+      weaknesses: [],
+      recommendations: [],
+    });
+    expect(normalized.percentage).toBe(30);
   });
 
   it('accepts guest details and rejects incomplete ones', () => {
