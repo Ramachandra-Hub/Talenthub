@@ -5,6 +5,7 @@ import {
 } from '@/lib/auth/student-sign-in-core';
 import { guardLoginAttempt } from '@/lib/auth/login-rate-limit';
 import { safeAuthHint } from '@/lib/auth/safe-auth-hint';
+import { safeStudentError } from '@/lib/safe-student-error';
 
 export async function POST(request: NextRequest) {
   const loginDenied = guardLoginAttempt(request, 'student');
@@ -34,7 +35,15 @@ export async function POST(request: NextRequest) {
         result.error.includes('schema')
         ? 503
         : 401;
-      return NextResponse.json({ error: result.error }, { status });
+      return NextResponse.json(
+        {
+          error: safeStudentError(
+            'Sign in failed. Check your roll number and password.',
+            result.error,
+          ),
+        },
+        { status },
+      );
     }
 
     const res = NextResponse.json({
@@ -50,7 +59,10 @@ export async function POST(request: NextRequest) {
       message.includes('schema') || message.includes('Database') ? 503 : 500;
     return NextResponse.json(
       {
-        error: safeAuthHint(message, 'Sign in failed. Check your roll number and password.'),
+        error: safeStudentError(
+          'Sign in failed. Check your roll number and password.',
+          safeAuthHint(message, 'Sign in failed. Check your roll number and password.'),
+        ),
       },
       { status },
     );

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/server-auth';
 import { getDsaHardOpenLabPayload } from '@/lib/exams/dsa-hard-open';
+import { studentErrorPayload } from '@/lib/safe-student-error';
 
 export const runtime = 'nodejs';
 
@@ -16,7 +17,7 @@ export async function GET(request: Request, ctx: Ctx) {
   } catch (err) {
     const status = (err as Error & { status?: number }).status ?? 500;
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Failed to load coding lab' },
+      studentErrorPayload('Failed to load coding lab', err),
       { status },
     );
   }

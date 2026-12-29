@@ -49,17 +49,15 @@ export default function CollegeSiteHeader() {
     return null;
   }
 
-  // Immersive ELEVATE-X Arena — full-bleed dark fantasy shell
+  // Immersive DSA practice shells keep their own chrome. Student foyer,
+  // examinations, dashboard, and profile use the original college header.
   if (
     pathname === '/dsa' ||
     pathname?.startsWith('/dsa/') ||
     pathname?.startsWith('/dev/') ||
-    pathname === '/home' ||
-    pathname?.startsWith('/exams') ||
     pathname?.startsWith('/learning') ||
     pathname?.startsWith('/leaderboard') ||
-    pathname?.startsWith('/achievements') ||
-    pathname?.startsWith('/profile')
+    pathname?.startsWith('/achievements')
   ) {
     return null;
   }

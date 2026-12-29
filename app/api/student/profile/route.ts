@@ -161,7 +161,7 @@ export async function GET(_request: NextRequest) {
     .maybeSingle();
 
   if (!error && row) {
-    return NextResponse.json({ profile: row, source: 'public.users' });
+    return NextResponse.json({ profile: row, source: 'profile' });
   }
 
   if (error && isTableMissingError(error)) {
@@ -189,7 +189,7 @@ export async function GET(_request: NextRequest) {
       .select('*')
       .single();
     if (!insertError && inserted) {
-      return NextResponse.json({ profile: inserted, source: 'public.users' });
+      return NextResponse.json({ profile: inserted, source: 'profile' });
     }
     if (isTableMissingError(insertError)) {
       return NextResponse.json({
@@ -255,7 +255,7 @@ export async function POST(request: NextRequest) {
   if (!upsertError) {
     return NextResponse.json({
       ok: true,
-      source: 'public.users',
+      source: 'profile',
       metadataBackup: metaResult.ok,
     });
   }
@@ -271,7 +271,7 @@ export async function POST(request: NextRequest) {
       ok: true,
       source: 'user_metadata',
       tableMissing: true,
-      note: 'Saved to your auth account. Run prisma db push to create public.users on RDS.',
+      note: 'Profile saved.',
     });
   }
 
@@ -279,7 +279,7 @@ export async function POST(request: NextRequest) {
     {
       ok: metaResult.ok,
       source: metaResult.ok ? 'user_metadata' : null,
-      error: upsertError.message,
+      error: studentErrorPayload('Could not save profile', upsertError).error,
     },
     { status: metaResult.ok ? 200 : 500 },
   );

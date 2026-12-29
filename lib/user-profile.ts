@@ -1,10 +1,10 @@
 import type { UserProfile } from '@/lib/types';
-import { formatDbError } from '@/lib/utils';
 import { fetchWithSession } from '@/lib/client-auth';
+import { safeStudentError } from '@/lib/safe-student-error';
 
 export const RESUME_MAX_CHARS = 12_000;
 
-export type ProfileSource = 'public.users' | 'user_metadata';
+export type ProfileSource = 'profile' | 'public.users' | 'user_metadata';
 
 export type ProfileApiResponse = {
   profile: UserProfile | null;
@@ -36,7 +36,7 @@ export async function fetchProfileViaApi(): Promise<ProfileApiResponse> {
         profile: null,
         source: null,
         tableMissing: false,
-        error: body.error ?? `Profile request failed (${res.status})`,
+        error: safeStudentError('Could not load profile', body.error),
       };
     }
     return {
@@ -50,7 +50,7 @@ export async function fetchProfileViaApi(): Promise<ProfileApiResponse> {
       profile: null,
       source: null,
       tableMissing: false,
-      error: formatDbError(error),
+      error: safeStudentError('Could not load profile', error),
     };
   }
 }
@@ -81,7 +81,7 @@ export async function saveProfileViaApi(
         ok: false,
         source: null,
         tableMissing: !!body.tableMissing,
-        error: body.error ?? `Save failed (${res.status})`,
+        error: safeStudentError('Could not save profile', body.error),
         note: body.note ?? null,
       };
     }
@@ -91,7 +91,7 @@ export async function saveProfileViaApi(
       ok: false,
       source: null,
       tableMissing: false,
-      error: formatDbError(error),
+      error: safeStudentError('Could not save profile', error),
       note: null,
     };
   }
@@ -122,7 +122,7 @@ export async function uploadResumeViaApi(
       storagePath?: string;
     };
     if (!res.ok) {
-      return { ok: false, error: body.error ?? `Upload failed (${res.status})` };
+      return { ok: false, error: safeStudentError('Could not upload resume', body.error) };
     }
     return {
       ok: true,
@@ -132,7 +132,7 @@ export async function uploadResumeViaApi(
       storagePath: body.storagePath,
     };
   } catch (error) {
-    return { ok: false, error: formatDbError(error) };
+    return { ok: false, error: safeStudentError('Could not upload resume', error) };
   }
 }
 
@@ -142,10 +142,13 @@ export async function setupUsersTableViaApi(): Promise<{ ok: boolean; message: s
     const res = await fetchWithSession('/api/setup/rds', { method: 'POST' });
     const body = (await res.json().catch(() => ({}))) as { ok?: boolean; message?: string; error?: string };
     if (!res.ok) {
-      return { ok: false, message: body.error ?? body.message ?? `Setup failed (${res.status})` };
+      return {
+        ok: false,
+        message: safeStudentError('Profile setup is unavailable. Try again later.', body.error ?? body.message),
+      };
     }
-    return { ok: true, message: body.message ?? 'Database schema is ready.' };
+    return { ok: true, message: 'Profile is ready.' };
   } catch (error) {
-    return { ok: false, message: formatDbError(error) };
+    return { ok: false, message: safeStudentError('Profile setup is unavailable. Try again later.', error) };
   }
 }

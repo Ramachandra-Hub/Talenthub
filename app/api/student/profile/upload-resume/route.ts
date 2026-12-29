@@ -7,6 +7,7 @@ import { prisma } from '@/lib/prisma';
 import { isS3Configured, putObjectBuffer } from '@/lib/aws/s3';
 import { extractTextFromUpload } from '@/lib/question-bank/parse-upload-content';
 import { rateLimitInMemory, clientIp } from '@/lib/rate-limit';
+import { studentErrorPayload } from '@/lib/safe-student-error';
 
 export const runtime = 'nodejs';
 
@@ -99,8 +100,10 @@ export async function POST(request: NextRequest) {
       contentType: forcedMime,
     });
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Upload failed';
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    return NextResponse.json(
+      { ok: false, error: studentErrorPayload('Could not upload resume', err).error },
+      { status: 500 },
+    );
   }
 
   await prisma.user.update({
