@@ -75,6 +75,7 @@ export type PlacementCandidate = {
   examName?: string | null;
   startedAt: string;
   /** Seed for deterministic question selection. */
+  scheduleId?: string;
   seed: string;
   /** Technical section mode chosen for this attempt (branch + admin default). */
   technicalFormat: PlacementTechnicalFormat;

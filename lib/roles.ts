@@ -65,6 +65,7 @@ const STUDENT_EXAM_ALLOWED_PREFIXES = [
 
 /** Student portal pages outside the assigned examination flow. */
 export function isStudentExamOnlyBlockedPath(pathname: string): boolean {
+  if (/^\/placement\/(?:assessment|take|result\/[a-zA-Z0-9_-]+)\/?$/.test(pathname)) return false;
   if (pathname === '/home' || pathname.startsWith('/home/')) return true;
   if (
     STUDENT_EXAM_ALLOWED_PREFIXES.some(

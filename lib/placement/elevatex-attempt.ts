@@ -4,7 +4,7 @@ import type { PlacementSectionId, PlacementTechnicalFormat } from '@/lib/placeme
 
 export type ElevateXAttemptStatus = {
   completed: boolean;
-  /** Whether the official ElevateX exam window is open (evalora_module_schedules). */
+  /** Whether the authenticated student has access to the selected live schedule. */
   examWindowOpen?: boolean;
   attemptId?: string;
   score?: number;
@@ -30,11 +30,13 @@ export async function fetchElevateXAttemptStatus(
   rollNumber?: string,
 ): Promise<ElevateXAttemptStatus> {
   try {
-    const query =
-      rollNumber?.trim() ? `?rollNumber=${encodeURIComponent(rollNumber.trim())}` : '';
-    const res = await fetch(`/api/student/elevatex/attempt-status${query}`, {
+    const query = new URLSearchParams();
+    query.set('scheduleId', new URLSearchParams(window.location.search).get('scheduleId') ?? '');
+    if (rollNumber) query.set('rollNumber', rollNumber);
+    const res = await fetch(`/api/student/elevatex/attempt-status?${query}`, {
       credentials: 'include',
       cache: 'no-store',
+      signal: AbortSignal.timeout(15000),
     });
     if (!res.ok) return { completed: false, statusError: true };
     return (await res.json()) as ElevateXAttemptStatus;

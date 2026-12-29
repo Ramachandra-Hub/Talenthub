@@ -170,13 +170,18 @@ export default function PlacementTakePage() {
         return;
       }
 
+      if (status.examWindowOpen !== true || !hallTicket) {
+        router.replace('/exams');
+        return;
+      }
       const loaded = loadSession();
       if (
         !loaded ||
+        loaded.candidate.scheduleId !== new URLSearchParams(window.location.search).get('scheduleId') ||
         loaded.submitted ||
         (hallTicket && loaded.candidate.hallTicket !== hallTicket)
       ) {
-        router.replace('/placement/assessment');
+        router.replace('/exams');
         return;
       }
 
@@ -735,7 +740,7 @@ export default function PlacementTakePage() {
         <p className="text-slate-700 text-center max-w-md">{loadError}</p>
         <div className="flex gap-3">
           <Button asChild variant="outline">
-            <Link href="/placement/assessment">Back to ElevateX start</Link>
+            <Link href="/exams">Back to ElevateX start</Link>
           </Button>
           <Button asChild>
             <Link href="/exams">Examinations</Link>
@@ -753,7 +758,7 @@ export default function PlacementTakePage() {
         </p>
         {!blocked && !hydrated ? (
           <Button asChild variant="outline" size="sm">
-            <Link href="/placement/assessment">Return to start page</Link>
+            <Link href="/exams">Return to start page</Link>
           </Button>
         ) : null}
       </div>
@@ -769,7 +774,7 @@ export default function PlacementTakePage() {
             Proctoring is enabled from the start page. Return there to grant camera access and start
             your exam.
           </p>
-          <Button type="button" onClick={() => router.replace('/placement/assessment')}>
+          <Button type="button" onClick={() => router.replace('/exams')}>
             Return to start page
           </Button>
         </Card>
@@ -784,7 +789,14 @@ export default function PlacementTakePage() {
   const sectionState = session.sectionStates[currentSection.id as PlacementSectionId];
 
   return (
-    <div className="min-h-screen bg-slate-50 select-none">
+    <>
+    {!cameraReady && (
+      <div className="fixed inset-0 z-[9999] grid place-content-center bg-white p-8" role="alert">
+        <p>{cameraError || 'Connecting camera and microphone…'}</p>
+        <Button type="button" onClick={() => void startCamera()}>Retry devices</Button>
+      </div>
+    )}
+    <div inert={!cameraReady} className="min-h-screen bg-slate-50 select-none">
       <header className="sticky top-0 z-30 bg-gradient-to-r from-fuchsia-600 via-purple-600 to-indigo-600 text-white border-b border-white/10 shadow-lg">
         <div className="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-3 min-w-0">
@@ -1049,5 +1061,6 @@ export default function PlacementTakePage() {
         </div>
       ) : null}
     </div>
+    </>
   );
 }

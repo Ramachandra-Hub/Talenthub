@@ -397,14 +397,12 @@ function FeaturedExamCard({
 
         <div className="pt-2 border-t border-slate-200/80">
           {canStart ? (
-            <Link href={exam.href}>
-              <Button
+            <Button asChild
                 size="lg"
                 className="w-full sm:w-auto min-w-[220px] h-12 text-base bg-gradient-to-r from-emerald-700 to-teal-700 hover:from-emerald-800 hover:to-teal-800 text-white shadow-lg shadow-emerald-900/20 font-semibold px-10 rounded-xl"
               >
-                Start examination →
+                <a href={exam.href}>Start examination →</a>
               </Button>
-            </Link>
           ) : (
             <div className="rounded-xl border border-slate-200 bg-slate-50/90 px-5 py-4">
               <p className="text-sm font-semibold text-[#0c2340]">

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useCallback, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
@@ -35,6 +35,13 @@ export function ExamProctorPanel({
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
 
+  const notify = useRef(onVideoMount);
+  useEffect(() => { notify.current = onVideoMount; }, [onVideoMount]);
+  const bindVideo = useCallback((el: HTMLVideoElement | null) => {
+    (videoRef as React.MutableRefObject<HTMLVideoElement | null>).current = el;
+    if (el) notify.current?.();
+  }, [videoRef]);
+
   if (!mounted) return null;
 
   const remaining = Math.max(0, maxViolations - violationCount);
@@ -59,10 +66,7 @@ export function ExamProctorPanel({
         </div>
         <div className="relative h-12 bg-slate-900">
           <video
-            ref={(el) => {
-              (videoRef as React.MutableRefObject<HTMLVideoElement | null>).current = el;
-              if (el) onVideoMount?.();
-            }}
+            ref={bindVideo}
             className="h-full w-full object-cover scale-x-[-1]"
             playsInline
             muted

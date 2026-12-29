@@ -23,6 +23,7 @@ export function useCameraProctoring({ enabled, videoRef }: Options) {
   const streamRef = useRef<MediaStream | null>(null);
   const absentSinceRef = useRef<number | null>(null);
   const scanningRef = useRef(false);
+  const requesting = useRef(false);
   const playGenRef = useRef(0);
   const attachInFlightRef = useRef<Promise<boolean> | null>(null);
 
@@ -34,6 +35,7 @@ export function useCameraProctoring({ enabled, videoRef }: Options) {
   }, [videoRef]);
 
   const stopCamera = useCallback(() => {
+    requesting.current = false;
     playGenRef.current += 1;
     attachInFlightRef.current = null;
 
@@ -65,7 +67,8 @@ export function useCameraProctoring({ enabled, videoRef }: Options) {
       if (gen !== playGenRef.current) return false;
       if (!video.isConnected) return false;
 
-      const ready = played || Boolean(video.srcObject);
+      const ready = played && stream.getAudioTracks().some(t => t.readyState === 'live') &&
+        stream.getVideoTracks().some(t => t.readyState === 'live');
       if (ready) {
         setCameraReady(true);
         setCameraError(null);
@@ -89,12 +92,14 @@ export function useCameraProctoring({ enabled, videoRef }: Options) {
       return false;
     }
 
+    if (requesting.current) return false;
+    const genAtRequest = playGenRef.current;
+    requesting.current = true;
     try {
       if (streamRef.current) {
         return attachStreamToVideo();
       }
 
-      const genAtRequest = playGenRef.current;
       const stream = await navigator.mediaDevices.getUserMedia({
         video: {
           facingMode: 'user',
@@ -112,15 +117,25 @@ export function useCameraProctoring({ enabled, videoRef }: Options) {
       }
 
       streamRef.current = stream;
+      for (const track of stream.getTracks()) {
+        track.onended = () => {
+          if (streamRef.current !== stream) return;
+          stopCamera();
+          setCameraError('Camera or microphone disconnected. Reconnect both devices and retry.');
+        };
+      }
       return attachStreamToVideo();
     } catch {
+      if (genAtRequest !== playGenRef.current) return false;
       setCameraError(
         'Camera and microphone access are required for proctored exams. Allow both permissions and retry.',
       );
       setCameraReady(false);
       return false;
+    } finally {
+      if (genAtRequest === playGenRef.current) requesting.current = false;
     }
-  }, [attachStreamToVideo]);
+  }, [attachStreamToVideo, stopCamera]);
 
   useEffect(() => {
     if (!enabled) {
