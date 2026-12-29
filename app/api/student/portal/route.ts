@@ -61,16 +61,15 @@ async function loadStudentPortal(
     auth.ctx.resolved.email,
   );
 
-  let rollNumber = rollNumberFromUser(
-    auth.ctx.resolved.email ?? auth.ctx.user.email ?? '',
-    authMeta,
-  );
+  const dbUser = await prisma.user.findUnique({
+    where: { id: auth.ctx.resolved.id },
+    select: { rollNumber: true },
+  });
+  let rollNumber = dbUser?.rollNumber ? normalizeRoll(dbUser.rollNumber) : '';
   if (!rollNumber) {
-    const dbUser = await prisma.user.findUnique({
-      where: { id: auth.ctx.resolved.id },
-      select: { rollNumber: true },
-    });
-    if (dbUser?.rollNumber) rollNumber = normalizeRoll(dbUser.rollNumber);
+    rollNumber = normalizeRoll(
+      rollNumberFromUser(auth.ctx.resolved.email ?? auth.ctx.user.email ?? '', authMeta),
+    );
   }
 
   const rosterAssignments = rollNumber
