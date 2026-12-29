@@ -1,5 +1,5 @@
 import type { Metadata } from 'next'
-import { DM_Sans, Geist_Mono } from 'next/font/google'
+import localFont from 'next/font/local'
 import { Analytics } from '@vercel/analytics/next'
 import './globals.css'
 import GlobalBackButton from '@/components/global-back-button'
@@ -8,13 +8,30 @@ import CollegeSiteHeader from '@/components/college-site-header'
 import { StudentSessionHeartbeat } from '@/components/student-session-heartbeat'
 import { PlayAbortGuard } from '@/components/media/play-abort-guard'
 
-const dmSans = DM_Sans({
-  subsets: ['latin'],
-  weight: ['400', '500', '600', '700'],
+const dmSans = localFont({
+  src: [
+    { path: './fonts/DMSans-latin.woff2', weight: '400', style: 'normal' },
+    { path: './fonts/DMSans-latin.woff2', weight: '500', style: 'normal' },
+    { path: './fonts/DMSans-latin.woff2', weight: '600', style: 'normal' },
+    { path: './fonts/DMSans-latin.woff2', weight: '700', style: 'normal' },
+  ],
   variable: '--font-dm-sans',
   display: 'swap',
 });
-const geistMono = Geist_Mono({ subsets: ['latin'], variable: '--font-geist-mono' });
+const geistMono = localFont({
+  src: './fonts/GeistMono-latin.woff2',
+  weight: '100 900',
+  style: 'normal',
+  variable: '--font-geist-mono',
+});
+const hubDisplay = localFont({
+  src: [
+    { path: './fonts/LibreBaskerville-Regular.woff2', weight: '400', style: 'normal' },
+    { path: './fonts/LibreBaskerville-Bold.woff2', weight: '700', style: 'normal' },
+  ],
+  variable: '--font-hub-display',
+  display: 'swap',
+});
 
 export const metadata: Metadata = {
   title: 'Ramachandra College — Training & Placement Department',
@@ -37,7 +54,7 @@ export default function RootLayout({
     <html
       lang="en"
       data-scroll-behavior="smooth"
-      className={`${dmSans.variable} ${geistMono.variable}`}
+      className={`${dmSans.variable} ${geistMono.variable} ${hubDisplay.variable}`}
     >
       <body
         className={`${dmSans.className} app-branded font-sans font-medium antialiased bg-background text-foreground min-h-dvh w-full min-w-0 overflow-x-clip`}

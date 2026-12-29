@@ -7,6 +7,7 @@ on:
       - fix/student-login-roll-password
       - fix/roster-password-validation
       - fix/student-dashboard-onprem
+      - fix/offline-production-fonts
       - main
   pull_request:
     branches:
