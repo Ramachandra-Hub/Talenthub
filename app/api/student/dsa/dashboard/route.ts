@@ -6,6 +6,7 @@ import {
   ensureDsaSchemaExtensions,
   isMissingDsaTableError,
 } from '@/lib/dsa/ensure-tables';
+import { studentErrorPayload } from '@/lib/safe-student-error';
 
 export const runtime = 'nodejs';
 export const maxDuration = 120;
@@ -31,7 +32,8 @@ export async function GET(request: Request) {
       }
     }
     const status = httpErrorStatus(err);
-    const message = err instanceof Error ? err.message : 'Could not load DSA portal';
-    return NextResponse.json({ error: message }, { status: status === 500 ? 500 : status });
+    return NextResponse.json(studentErrorPayload('Could not load DSA portal', err), {
+      status: status === 500 ? 500 : status,
+    });
   }
 }

@@ -28,10 +28,23 @@ import {
   loadStudentSlotAssignmentsByRoll,
   type ApprovedExamRequest,
 } from '@/lib/student-portal-exams';
+import { studentErrorPayload } from '@/lib/safe-student-error';
 
 export async function GET() {
   const auth = await requireAuth(['student']);
   if ('response' in auth) return auth.response;
+
+  try {
+    return await loadStudentPortal(auth);
+  } catch (err) {
+    console.error('[student/portal]', err);
+    return NextResponse.json(studentErrorPayload('Could not load examinations', err), { status: 500 });
+  }
+}
+
+async function loadStudentPortal(
+  auth: Exclude<Awaited<ReturnType<typeof requireAuth>>, { response: NextResponse }>,
+) {
 
   const admin = getDbService();
   if (!admin) {
