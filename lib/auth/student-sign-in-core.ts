@@ -7,6 +7,7 @@ import { getAuthSetupErrors } from '@/lib/auth/config-check';
 import { prisma } from '@/lib/prisma';
 import { createStudentSessionId } from '@/lib/student-session-cookie';
 import { ensureRosterStudentAccount } from '@/lib/auth/student-roster-gate';
+import { buildStudentSignInCredentials } from '@/lib/exams/open-join-proof';
 
 export { copyAuthSessionCookiesToResponse } from '@/lib/auth/copy-auth-session-cookies';
 
@@ -73,9 +74,11 @@ export async function runStudentCredentialSignIn(
   let result: Awaited<ReturnType<typeof signIn>>;
   try {
     result = await signIn('student', {
-      rollNumber,
-      password: password || 'open-join',
-      openJoinProof: openJoinProof || undefined,
+      ...buildStudentSignInCredentials({
+        rollNumber,
+        password: password || 'open-join',
+        openJoinProof,
+      }),
       redirect: false,
     });
   } catch (err) {

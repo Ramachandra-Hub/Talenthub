@@ -12,6 +12,31 @@ export function createOpenJoinProof(userId: string): string {
   return `${payload}.${sig}`;
 }
 
+/**
+ * Auth.js copies credential objects through URLSearchParams.
+ * A missing optional field passed as `undefined` becomes the string "undefined".
+ */
+export function normalizeOpenJoinProof(value: unknown): string {
+  const proof = String(value ?? '').trim();
+  if (!proof || proof === 'undefined' || proof === 'null') return '';
+  return proof;
+}
+
+/** Credentials for NextAuth student sign-in. Omit empty optional fields. */
+export function buildStudentSignInCredentials(input: {
+  rollNumber: string;
+  password: string;
+  openJoinProof?: string;
+}): { rollNumber: string; password: string; openJoinProof?: string } {
+  const credentials: { rollNumber: string; password: string; openJoinProof?: string } = {
+    rollNumber: input.rollNumber,
+    password: input.password,
+  };
+  const openJoinProof = normalizeOpenJoinProof(input.openJoinProof);
+  if (openJoinProof) credentials.openJoinProof = openJoinProof;
+  return credentials;
+}
+
 /** Returns userId when proof is valid and fresh (default 2 minutes). */
 export function verifyOpenJoinProof(proof: string, maxAgeMs = 120_000): string | null {
   const raw = proof.trim();
