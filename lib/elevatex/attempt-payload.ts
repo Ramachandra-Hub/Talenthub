@@ -17,6 +17,9 @@ export function elevateXStatusPayload(
     fullName: exam.fullName,
     hallTicket: exam.rollNumber,
     collegeName: exam.college,
+    email: exam.email,
+    branch: exam.branch,
+    year: exam.year,
     examTitle: exam.title,
   };
   const base = { departmentId: exam.departmentId, candidate };

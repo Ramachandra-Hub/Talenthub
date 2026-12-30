@@ -140,6 +140,8 @@ model ExamOpenLinkEntry {
   id         String   @id @default(uuid()) @db.Uuid
   examId     String   @map("exam_id") @db.Uuid
   rollNumber String   @map("roll_number")
+  fullName   String?  @map("full_name")
+  email      String?
   branch     String
   year       String
   userId     String?  @map("user_id") @db.Uuid
@@ -149,6 +151,7 @@ model ExamOpenLinkEntry {
 
   @@unique([examId, rollNumber])
   @@index([examId])
+  @@index([examId, userId])
   @@map("exam_open_link_entries")
 }
 

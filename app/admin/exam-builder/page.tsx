@@ -480,7 +480,7 @@ export default function AdminExamBuilderPage() {
             <span>
               <span className="block text-sm font-semibold text-slate-900">Open link</span>
               <span className="block text-xs text-slate-600 mt-0.5">
-                Share a link. Students enter name, branch, year, and email, then write 30 MCQs and 6
+                Share a link. Students enter name, roll number, branch, year, and email, then write 25 MCQs and 8
                 programs. No roster upload.
               </span>
             </span>
@@ -602,7 +602,7 @@ export default function AdminExamBuilderPage() {
           </p>
         ) : isElevateX && openLinkEnabled ? (
           <p className="text-sm text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
-            Open-link paper: 30 MCQs and 6 programs, 150 marks, 90 minutes. Publish to get the student link.
+            Open-link paper: 25 MCQs and 8 programs, 150 marks, 90 minutes. Publish to get the student link.
           </p>
         ) : isElevateX ? (
           <p className="text-sm text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">

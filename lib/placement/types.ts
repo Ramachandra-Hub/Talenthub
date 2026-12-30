@@ -1,5 +1,5 @@
 import type { ProgrammingProblem } from '@/lib/coding/sample-problems';
-import type { CodingDeepAnalysis } from '@/lib/exam-v2/coding-rubric';
+import type { CodingDeepAnalysis, CodingRubricReport } from '@/lib/exam-v2/coding-rubric';
 import type { Question } from '@/lib/types';
 import type { CodingLanguageId } from '@/lib/coding/languages';
 
@@ -72,6 +72,8 @@ export type PlacementCandidate = {
   departmentId: string;
   collegeName?: string | null;
   email?: string | null;
+  branch?: string | null;
+  year?: string | null;
   examName?: string | null;
   startedAt: string;
   /** Seed for deterministic question selection. */
@@ -193,7 +195,7 @@ export type PlacementScorecard = {
   weaknesses: string[];
   recommendations: string[];
   /** Exam Builder / generic exams use subject sections instead of ElevateX employability weights. */
-  reportKind?: 'elevatex' | 'exam';
+  reportKind?: 'elevatex' | 'exam' | 'open-link';
   /** Per-problem marks for coding open-link / hard exams (shown under subject section). */
   problemResults?: Array<{
     position: number;
@@ -204,6 +206,21 @@ export type PlacementScorecard = {
     passedTests: number;
     totalTests: number;
     status: string;
+    language?: string | null;
+    sourceCode?: string | null;
+    rubric?: CodingRubricReport | null;
+  }>;
+  /** Open-link MCQ answers written by the student, saved with the report. */
+  mcqReviews?: Array<{
+    position: number;
+    question: string;
+    options: string[];
+    studentAnswer: string | null;
+    studentAnswerText: string | null;
+    correctAnswer: string;
+    correctAnswerText: string | null;
+    earned: number;
+    marks: number;
   }>;
   /** Nine-parameter coding deep analysis when the exam includes coding questions. */
   codingAnalysis?: CodingDeepAnalysis | null;

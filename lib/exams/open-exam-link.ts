@@ -78,7 +78,7 @@ export async function findOpenLinkMembership(userId: string, requestId: string) 
   if (!exam) return null;
   const entry = await prisma.examOpenLinkEntry.findFirst({
     where: { examId: exam.id, userId },
-    select: { rollNumber: true, branch: true, year: true },
+    select: { rollNumber: true, fullName: true, email: true, branch: true, year: true },
   });
   if (!entry) return null;
   const user = await prisma.user.findUnique({ where: { id: userId }, select: { fullName: true } });
@@ -86,9 +86,12 @@ export async function findOpenLinkMembership(userId: string, requestId: string) 
     requestId,
     scheduleId: null,
     slotNumber: null,
-    studentName: user?.fullName ?? null,
+    studentName: entry.fullName?.trim() || user?.fullName || null,
     department: entry.branch,
     year: entry.year,
+    hallTicket: entry.rollNumber,
+    email: entry.email,
+    branch: entry.branch,
   };
 }
 
@@ -122,15 +125,23 @@ export async function joinOpenExam(input: {
 
 async function joinOpenLinkGuest(input: {
   token: string;
+  rollNumber?: string;
   fullName?: string;
   email?: string;
   branch?: string;
   year?: string;
 }): Promise<JoinOpenExamResult> {
-  const { validateOpenLinkGuest, guestRollForEmail, guestAuthEmail, guestPasswordHashSeed, normalizeGuestEmail } =
-    await import('@/lib/exams/open-link-guest');
+  const {
+    validateOpenLinkGuest,
+    guestRollForEmail,
+    guestAuthEmail,
+    guestPasswordHashSeed,
+    normalizeGuestEmail,
+    normalizeGuestRoll,
+  } = await import('@/lib/exams/open-link-guest');
   const details = {
     fullName: input.fullName ?? '',
+    rollNumber: input.rollNumber ?? '',
     branch: input.branch ?? '',
     year: input.year ?? '',
     email: input.email ?? '',
@@ -177,15 +188,17 @@ async function joinOpenLinkGuest(input: {
   }
 
   const email = normalizeGuestEmail(details.email);
-  const rollNumber = guestRollForEmail(email);
-  const authEmail = guestAuthEmail(rollNumber);
-  const existing = await prisma.user.findFirst({ where: { OR: [{ rollNumber }, { email: authEmail }] } });
+  const collegeRoll = normalizeGuestRoll(details.rollNumber);
+  const loginRoll = guestRollForEmail(email);
+  const authEmail = guestAuthEmail(loginRoll);
+  const existing = await prisma.user.findFirst({ where: { OR: [{ rollNumber: loginRoll }, { email: authEmail }] } });
   const passwordHash = existing?.passwordHash || (await hashPassword(guestPasswordHashSeed()));
+  const fullName = details.fullName.trim();
   const user = existing
     ? await prisma.user.update({
         where: { id: existing.id },
         data: {
-          fullName: details.fullName.trim(),
+          fullName,
           branch: details.branch,
           academicYear: details.year,
           userRole: 'student',
@@ -195,23 +208,71 @@ async function joinOpenLinkGuest(input: {
         data: {
           email: authEmail,
           passwordHash,
-          rollNumber,
-          fullName: details.fullName.trim(),
+          rollNumber: loginRoll,
+          fullName,
           branch: details.branch,
           academicYear: details.year,
           userRole: 'student',
         },
       });
 
-  await prisma.examOpenLinkEntry.upsert({
-    where: { examId_rollNumber: { examId: exam.id, rollNumber } },
-    create: { examId: exam.id, rollNumber, branch: details.branch, year: details.year, userId: user.id },
-    update: { branch: details.branch, year: details.year, userId: user.id },
+  const entryData = {
+    rollNumber: collegeRoll,
+    fullName,
+    email,
+    branch: details.branch,
+    year: details.year,
+    userId: user.id,
+  };
+  const prior =
+    (await prisma.examOpenLinkEntry.findFirst({ where: { examId: exam.id, userId: user.id } })) ??
+    (await prisma.examOpenLinkEntry.findFirst({ where: { examId: exam.id, rollNumber: loginRoll } })) ??
+    (await prisma.examOpenLinkEntry.findFirst({ where: { examId: exam.id, rollNumber: collegeRoll } })) ??
+    (await prisma.examOpenLinkEntry.findFirst({ where: { examId: exam.id, email } }));
+  const rollOwner = await prisma.examOpenLinkEntry.findUnique({
+    where: { examId_rollNumber: { examId: exam.id, rollNumber: collegeRoll } },
   });
+  if (rollOwner && rollOwner.userId && rollOwner.userId !== user.id) {
+    throw new Error('This roll number has already joined this exam.');
+  }
+  if (prior && prior.userId && prior.userId !== user.id && prior.rollNumber === collegeRoll) {
+    throw new Error('This roll number has already joined this exam.');
+  }
+  const emailOwner =
+    prior?.email === email
+      ? prior
+      : await prisma.examOpenLinkEntry.findFirst({
+          where: { examId: exam.id, email },
+        });
+  if (emailOwner && emailOwner.userId && emailOwner.userId !== user.id) {
+    throw new Error('This email has already joined this exam.');
+  }
+
+  try {
+    if (prior && (!prior.userId || prior.userId === user.id || prior.rollNumber === loginRoll)) {
+      await prisma.examOpenLinkEntry.update({
+        where: { id: prior.id },
+        data: entryData,
+      });
+    } else if (rollOwner && (!rollOwner.userId || rollOwner.userId === user.id)) {
+      await prisma.examOpenLinkEntry.update({
+        where: { id: rollOwner.id },
+        data: entryData,
+      });
+    } else {
+      await prisma.examOpenLinkEntry.create({
+        data: { examId: exam.id, ...entryData },
+      });
+    }
+  } catch (err) {
+    const code = err && typeof err === 'object' && 'code' in err ? String((err as { code?: string }).code) : '';
+    if (code === 'P2002') throw new Error('This roll number has already joined this exam.');
+    throw err;
+  }
 
   return {
     takeUrl: `/placement/assessment?scheduleId=${schedule.id}`,
-    rollNumber,
+    rollNumber: loginRoll,
     userId: user.id,
     durationMinutes: exam.duration,
   };
@@ -303,11 +364,13 @@ async function joinRosterOpenExam(input: {
     create: {
       examId: exam.id,
       rollNumber,
+      fullName: user.fullName,
       branch,
       year,
       userId: user.id,
     },
     update: {
+      fullName: user.fullName,
       branch,
       year,
       userId: user.id,
@@ -339,7 +402,10 @@ export async function listOpenLinkEntries(examId: string) {
 }
 
 /** Open-link exams stay hidden on the student portal until the student joins via the public URL. */
-export async function getOpenLinkRequestVisibility(rollNumber: string | null | undefined): Promise<{
+export async function getOpenLinkRequestVisibility(
+  rollNumber: string | null | undefined,
+  userId?: string | null,
+): Promise<{
   openLinkRequestIds: Set<string>;
   joinedOpenLinkRequestIds: Set<string>;
 }> {
@@ -355,11 +421,14 @@ export async function getOpenLinkRequestVisibility(rollNumber: string | null | u
   );
   const joinedOpenLinkRequestIds = new Set<string>();
   const roll = rollNumber ? normalizeRoll(rollNumber) : '';
-  if (roll && exams.length) {
+  if ((roll || userId) && exams.length) {
     const entries = await prisma.examOpenLinkEntry.findMany({
       where: {
-        rollNumber: roll,
         examId: { in: exams.map((exam) => exam.id) },
+        OR: [
+          ...(roll ? [{ rollNumber: roll }] : []),
+          ...(userId ? [{ userId }] : []),
+        ],
       },
       select: { examId: true },
     });
@@ -386,7 +455,18 @@ export function studentMaySeeOpenLinkExam(
 export function openLinkEntriesToXlsxBuffer(
   examTitle: string,
   defaultPassword: string,
-  rows: { rollNumber: string; branch: string; year: string; createdAt: Date; fullName?: string | null; email?: string | null }[],
+  rows: {
+    rollNumber: string;
+    branch: string;
+    year: string;
+    createdAt: Date;
+    fullName?: string | null;
+    email?: string | null;
+    earnedMarks?: number | null;
+    totalMarks?: number | null;
+    percentage?: number | null;
+    submittedAt?: Date | null;
+  }[],
 ): Buffer {
   const sheet = rows.map((row, index) => ({
     '#': index + 1,
@@ -396,6 +476,10 @@ export function openLinkEntriesToXlsxBuffer(
     Branch: row.branch,
     Year: row.year,
     'Joined at': row.createdAt.toISOString(),
+    'Marks earned': row.earnedMarks ?? '',
+    'Total marks': row.totalMarks ?? '',
+    Percentage: row.percentage ?? '',
+    'Submitted at': row.submittedAt ? row.submittedAt.toISOString() : '',
     Exam: examTitle,
   }));
   const wb = XLSX.utils.book_new();
@@ -411,6 +495,10 @@ export function openLinkEntriesToXlsxBuffer(
             Branch: '',
             Year: '',
             'Joined at': '',
+            'Marks earned': '',
+            'Total marks': '',
+            Percentage: '',
+            'Submitted at': '',
             Exam: examTitle,
           },
         ],

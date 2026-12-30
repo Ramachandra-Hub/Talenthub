@@ -175,7 +175,7 @@ export async function publishProExam(
     const durationMinutes = OPEN_LINK_DURATION_MINUTES;
     const config = mergeElevateXExamConfig({
       enabledSections: ['technical', 'programming'],
-      programmingProblems: openLinkCodingProblems(),
+      programmingProblems: openLinkCodingProblems(input.examId),
       programmingDefaultLanguage: 'c',
       paper: 'open-link',
       paperSeed: input.examId,

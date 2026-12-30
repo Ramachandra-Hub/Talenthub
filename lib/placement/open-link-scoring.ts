@@ -2,6 +2,11 @@ import { answersMatchMcq } from '@/lib/practice-mappers';
 import type { Question } from '@/lib/types';
 import type { ProgrammingProblem } from '@/lib/coding/sample-problems';
 import {
+  buildCodingDeepAnalysis,
+  computeCodingRubric,
+  type CodingRubricReport,
+} from '@/lib/exam-v2/coding-rubric';
+import {
   OPEN_LINK_MCQ_MARKS,
   OPEN_LINK_SECTION_A_MARKS,
   OPEN_LINK_SECTION_B_MARKS,
@@ -57,12 +62,21 @@ export function scoreOpenLinkMcqs(questions: Question[], answers: PlacementMcqAn
   };
 }
 
-/** Full marks only when every test case passes. Sample output alone earns nothing. */
+export type OpenLinkCodingGradeMeta = {
+  compileOk: boolean;
+  hadCompileError: boolean;
+  hadRuntimeError: boolean;
+  maxRuntimeMs?: number;
+};
+
+/** Same nine-parameter coding evaluation used by the other coding reports, scaled to the program marks. */
 export function scoreOpenLinkCoding(
   problems: ProgrammingProblem[],
   submissions: Record<string, PlacementCodingSubmission>,
+  gradeMeta: Record<string, OpenLinkCodingGradeMeta> = {},
 ) {
   const problemResults: NonNullable<PlacementScorecard['problemResults']> = [];
+  const rubricRows: Array<{ questionId: string; title: string; rubric: CodingRubricReport }> = [];
   let earned = 0;
   let solved = 0;
   problems.forEach((problem, index) => {
@@ -70,19 +84,34 @@ export function scoreOpenLinkCoding(
     const row = submissions[problem.id];
     const totalTests = row?.totalCases || problem.testCases.length;
     const passedTests = row ? Math.max(0, Math.min(row.passedCases, totalTests)) : 0;
-    const full = Boolean(row && totalTests > 0 && passedTests === totalTests && row.sourceCode.trim());
-    const problemEarned = full ? marks : 0;
+    const sourceCode = row?.sourceCode?.trim() ?? '';
+    const meta = gradeMeta[problem.id];
+    const full = Boolean(sourceCode && totalTests > 0 && passedTests === totalTests);
+    const rubric = computeCodingRubric({
+      passed: passedTests,
+      total: Math.max(totalTests, 1),
+      compileOk: meta?.compileOk ?? Boolean(sourceCode && passedTests > 0),
+      sourceCode,
+      hadCompileError: meta?.hadCompileError ?? false,
+      hadRuntimeError: meta?.hadRuntimeError ?? Boolean(sourceCode && passedTests < totalTests),
+      maxRuntimeMs: meta?.maxRuntimeMs,
+    });
+    const problemEarned = sourceCode ? roundTo((rubric.totalEarned / 100) * marks, 2) : 0;
     if (full) solved += 1;
     earned += problemEarned;
+    rubricRows.push({ questionId: problem.id, title: problem.title, rubric });
     problemResults.push({
       position: index + 1,
       title: problem.title,
       earned: problemEarned,
       marks,
-      percent: full ? 100 : 0,
+      percent: marks > 0 ? roundTo((problemEarned / marks) * 100, 2) : 0,
       passedTests,
       totalTests,
-      status: !row ? 'skipped' : full ? 'passed' : 'incomplete',
+      status: !sourceCode ? 'skipped' : full ? 'passed' : 'incomplete',
+      language: row?.language ?? null,
+      sourceCode: sourceCode || null,
+      rubric,
     });
   });
   const marks = problems.reduce((sum, problem) => sum + openLinkProblemMarks(problem), 0) || OPEN_LINK_SECTION_B_MARKS;
@@ -93,6 +122,7 @@ export function scoreOpenLinkCoding(
     totalProblems: problems.length,
     percent: marks > 0 ? roundTo((earned / marks) * 100, 2) : 0,
     problemResults,
+    codingAnalysis: buildCodingDeepAnalysis(rubricRows),
   };
 }
 
@@ -102,12 +132,33 @@ export function buildOpenLinkScorecard(input: {
   answers: PlacementMcqAnswerMap;
   problems: ProgrammingProblem[];
   submissions: Record<string, PlacementCodingSubmission>;
+  gradeMeta?: Record<string, OpenLinkCodingGradeMeta>;
   startedAt: string;
   completedAt?: string;
 }): PlacementScorecard {
   const completedAt = input.completedAt ?? new Date().toISOString();
   const mcq = scoreOpenLinkMcqs(input.questions, input.answers);
-  const coding = scoreOpenLinkCoding(input.problems, input.submissions);
+  const coding = scoreOpenLinkCoding(input.problems, input.submissions, input.gradeMeta);
+  const mcqReviews = input.questions.map((question, index) => {
+    const letters = ['A', 'B', 'C', 'D'] as const;
+    const options = (question.options ?? []).map(String);
+    const studentAnswer = input.answers[question.id] ? String(input.answers[question.id]).trim().toUpperCase().charAt(0) : null;
+    const correctAnswer = String(question.correct_answer ?? '').trim().toUpperCase().charAt(0);
+    const studentIdx = letters.indexOf((studentAnswer ?? '') as (typeof letters)[number]);
+    const correctIdx = letters.indexOf(correctAnswer as (typeof letters)[number]);
+    const correct = Boolean(studentAnswer && answersMatchMcq(studentAnswer, question.correct_answer));
+    return {
+      position: index + 1,
+      question: question.question_text,
+      options,
+      studentAnswer,
+      studentAnswerText: studentIdx >= 0 ? options[studentIdx] ?? null : null,
+      correctAnswer,
+      correctAnswerText: correctIdx >= 0 ? options[correctIdx] ?? null : null,
+      earned: correct ? OPEN_LINK_MCQ_MARKS : 0,
+      marks: OPEN_LINK_MCQ_MARKS,
+    };
+  });
   const earnedMarks = roundTo(mcq.earned + coding.earned, 2);
   const totalMarks = mcq.marks + coding.marks || OPEN_LINK_TOTAL_MARKS;
   const percentage = totalMarks > 0 ? roundTo((earnedMarks / totalMarks) * 100, 2) : 0;
@@ -127,7 +178,7 @@ export function buildOpenLinkScorecard(input: {
     technicalRating,
     communicationRating: 0,
     placementReadiness: readinessLabel(percentage),
-    reportKind: 'exam',
+    reportKind: 'open-link',
     sections: [
       {
         sectionId: 'technical',
@@ -153,12 +204,11 @@ export function buildOpenLinkScorecard(input: {
       },
     ],
     problemResults: coding.problemResults,
-    strengths: percentage >= 75 ? [`Overall marks ${earnedMarks} / ${totalMarks} (${percentage}%)`] : [],
-    weaknesses: percentage < 50 ? [`Overall marks ${earnedMarks} / ${totalMarks} (${percentage}%)`] : [],
-    recommendations: [
-      'Section A awards 2 marks for each correct answer, with no negative marking.',
-      'Section B awards a program’s marks only when every test case passes.',
-    ],
+    mcqReviews,
+    codingAnalysis: coding.codingAnalysis,
+    strengths: [],
+    weaknesses: [],
+    recommendations: [],
   };
 }
 

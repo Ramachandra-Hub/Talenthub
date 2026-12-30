@@ -514,10 +514,10 @@ export function activePlacementSectionsForSession(session: PlacementSession) {
         name: 'Section A · Multiple-choice questions',
         short: 'Section A',
         description:
-          '30 multiple-choice questions. Each question has four options. Each correct answer carries 2 marks. There is no negative marking.',
-        marks: 60,
+          '25 multiple-choice questions. Each question has four options. Each correct answer carries 2 marks. There is no negative marking.',
+        marks: 50,
         durationSec: 30 * 60,
-        questionCount: 30,
+        questionCount: 25,
         negativeMarking: 0,
       };
     }
@@ -527,10 +527,10 @@ export function activePlacementSectionsForSession(session: PlacementSession) {
         name: 'Section B · Programming',
         short: 'Section B',
         description:
-          'Six programs: two Easy (10 marks), two Moderate (15 marks) and two Difficult (20 marks). Use C, C++, Java, or Python. A program earns marks only when every test case passes.',
-        marks: 90,
+          'Eight programs: three Easy (5 marks), three Moderate (15 marks) and two Difficult (20 marks). Use C, Java, or Python. Each program is evaluated with the same coding parameters: test cases, logic, complexity, edge cases, quality, stability, completion, and debugging.',
+        marks: 100,
         durationSec: 60 * 60,
-        questionCount: 6,
+        questionCount: 8,
       };
     }
     return section;

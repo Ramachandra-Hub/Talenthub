@@ -18,7 +18,16 @@ export type ElevateXAttemptStatus = {
   /** True when the status API could not be reached — do not allow a new attempt. */
   statusError?: boolean;
   signedOut?: boolean;
-  candidate?: { userId: string; fullName: string; hallTicket: string; collegeName: string | null; examTitle: string };
+  candidate?: {
+    userId: string;
+    fullName: string;
+    hallTicket: string;
+    collegeName: string | null;
+    email?: string | null;
+    branch?: string | null;
+    year?: string | null;
+    examTitle: string;
+  };
   proctor?: { sessionId: string; autoSubmitted: boolean; violations: Array<{ type: string; at: string }> };
   /** Server-resolved from admin config (students cannot override). */
   technicalFormat?: PlacementTechnicalFormat;
@@ -140,6 +149,9 @@ export function profileFromStatus(status: ElevateXAttemptStatus): StudentElevate
     departmentId,
     departmentName: findDepartment(departmentId)?.name ?? 'Computer Science Engineering',
     collegeName: status.candidate.collegeName?.trim() || COLLEGE.shortName,
+    email: status.candidate.email ?? null,
+    branch: status.candidate.branch ?? null,
+    year: status.candidate.year ?? null,
   };
 }
 
@@ -164,6 +176,11 @@ export function sessionFromStatus(status: ElevateXAttemptStatus): PlacementSessi
         activeSectionIds: status.enabledSections?.length ? status.enabledSections : draft.activeSectionIds,
         candidate: {
           ...draft.candidate,
+          fullName: status.candidate?.fullName ?? draft.candidate.fullName,
+          hallTicket: status.candidate?.hallTicket ?? draft.candidate.hallTicket,
+          email: status.candidate?.email ?? draft.candidate.email,
+          branch: status.candidate?.branch ?? draft.candidate.branch,
+          year: status.candidate?.year ?? draft.candidate.year,
           scheduleId,
           startedAt,
           technicalFormat: format,

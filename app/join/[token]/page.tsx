@@ -68,6 +68,8 @@ export default function OpenExamJoinPage() {
       if (passErr) errs.password = passErr;
     } else {
       if (fullName.trim().length < 2) errs.fullName = 'Enter your full name.';
+      const rollErr = validateRollNumber(rollNumber);
+      if (rollErr) errs.rollNumber = rollErr;
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) errs.email = 'Enter a valid email address.';
     }
     setFieldErrors(errs);
@@ -81,7 +83,7 @@ export default function OpenExamJoinPage() {
         credentials: 'include',
         body: JSON.stringify(
           guestJoin
-            ? { fullName: fullName.trim(), email: email.trim(), branch, year }
+            ? { fullName: fullName.trim(), rollNumber: rollNumber.trim().toUpperCase(), email: email.trim(), branch, year }
             : { rollNumber: rollNumber.trim().toUpperCase(), password },
         ),
       });
@@ -108,13 +110,13 @@ export default function OpenExamJoinPage() {
       <div className="relative z-10 mx-auto w-full max-w-lg">
         <AuthCard
           title={title}
-          description={`${COLLEGE.rce} open exam link. Enter your details to start.`}
+          description={`${COLLEGE.rce} open exam link. Enter your name, roll number, branch, year, and email to start.`}
         >
           <form onSubmit={onSubmit} className="space-y-5">
             {duration ? <p className="text-sm text-slate-600">Duration: {duration} minutes</p> : null}
             {guestJoin ? (
               <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700">
-                Section A: 30 multiple-choice questions, 2 marks each, no negative marking (60 marks, 30 min). Section B: six programs — two Easy, two Moderate and two Difficult (90 marks, 60 min). Use C, C++, Java, or Python. Both sections are compulsory. Your individual report, with marks and percentage, is shown after you submit.
+                Section A: 25 multiple-choice questions, 2 marks each, no negative marking (50 marks, 30 min). Section B: eight programs — three Easy (5 marks), three Moderate (15 marks) and two Difficult (20 marks) (100 marks, 60 min). Use C, Java, or Python. Both sections are compulsory. The open-link report shows every question and the coding evaluation parameters.
               </p>
             ) : null}
             {kind === 'dsa_hard_open' ? (
@@ -128,6 +130,9 @@ export default function OpenExamJoinPage() {
               <>
                 <FormField id="fullName" label="Full name" error={fieldErrors.fullName}>
                   <Input id="fullName" value={fullName} onChange={(e) => setFullName(e.target.value)} className={portalInputClass} required />
+                </FormField>
+                <FormField id="rollNumber" label="Roll number" error={fieldErrors.rollNumber}>
+                  <Input id="rollNumber" value={rollNumber} onChange={(e) => setRollNumber(e.target.value)} className={portalInputClass} required />
                 </FormField>
                 <FormField id="email" label="Email" error={fieldErrors.email}>
                   <Input id="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} className={portalInputClass} required />

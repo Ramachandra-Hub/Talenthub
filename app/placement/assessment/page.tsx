@@ -125,6 +125,9 @@ export default function PlacementAssessmentStartPage() {
       {who ? (
         <p className="text-sm text-slate-600 mb-4">
           {who.fullName} · <span className="font-mono">{who.hallTicket}</span>
+          {who.email ? ` · ${who.email}` : ''}
+          {who.branch ? ` · ${who.branch}` : ''}
+          {who.year ? ` · ${who.year}` : ''}
           {status.examDurationSec ? ` · ${Math.round(status.examDurationSec / 60)} minutes` : ''}
         </p>
       ) : null}

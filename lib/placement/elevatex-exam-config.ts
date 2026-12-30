@@ -20,6 +20,7 @@ import { placementDepartmentIdFromBranch } from '@/lib/placement/student-candida
 import {
   OPEN_LINK_CODING_COUNT,
   OPEN_LINK_DURATION_MINUTES,
+  OPEN_LINK_MCQ_COUNT,
   OPEN_LINK_TOTAL_MARKS,
   buildOpenLinkMcqs,
   openLinkCodingProblems,
@@ -154,14 +155,14 @@ export function mergeElevateXExamConfig(
     ...(stored?.paper === 'open-link'
       ? {
           mcqQuestions:
-            stored.mcqQuestions?.length === 30
+            stored.mcqQuestions?.length === OPEN_LINK_MCQ_COUNT
               ? stored.mcqQuestions
               : buildOpenLinkMcqs(stored.paperSeed || 'open-link'),
           programmingProblems:
             stored.programmingProblems?.length === OPEN_LINK_CODING_COUNT &&
             stored.programmingProblems.every((problem) => typeof problem.marks === 'number')
               ? stored.programmingProblems
-              : openLinkCodingProblems(),
+              : openLinkCodingProblems(stored.paperSeed || 'open-link'),
         }
       : {}),
   };
@@ -182,7 +183,7 @@ export function studentFacingExamTopicLabel(
 
   const config = mergeElevateXExamConfig(parseElevateXExamConfig(raw));
   if (config.paper === 'open-link') {
-    return 'Section A: 30 MCQs × 2 marks · Section B: 6 programs · 150 marks · 90 min';
+    return 'Section A: 25 MCQs × 2 marks · Section B: 8 programs · 150 marks · 90 min';
   }
   const deptId = departmentBranch ? placementDepartmentIdFromBranch(departmentBranch) : null;
   const parts: string[] = [];
