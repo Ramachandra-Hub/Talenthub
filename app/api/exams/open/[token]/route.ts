@@ -20,7 +20,6 @@ export async function GET(_request: NextRequest, context: Params) {
       guestJoin: exam.guestJoin,
       cameraRequired: exam.cameraRequired,
       paperSummary: exam.paperSummary,
-      retakeBranches: exam.retakeBranches,
       startsAt: exam.startsAt,
       requiresPassword: !exam.guestJoin,
     });

@@ -20,7 +20,6 @@ export default function OpenExamJoinPage() {
   const [guestJoin, setGuestJoin] = useState(true);
   const [cameraRequired, setCameraRequired] = useState(true);
   const [paperSummary, setPaperSummary] = useState<string | null>(null);
-  const [retakeBranches, setRetakeBranches] = useState<string[]>([]);
   const [opensAt, setOpensAt] = useState<Date | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [rollNumber, setRollNumber] = useState('');
@@ -46,7 +45,6 @@ export default function OpenExamJoinPage() {
         cameraRequired?: boolean;
         paperSummary?: string;
         startsAt?: string;
-        retakeBranches?: string[];
       };
       if (cancelled) return;
       if (!res.ok) {
@@ -59,7 +57,6 @@ export default function OpenExamJoinPage() {
       setGuestJoin(json.guestJoin !== false && json.kind !== 'dsa_hard_open');
       setCameraRequired(json.cameraRequired !== false);
       setPaperSummary(json.paperSummary ?? null);
-      setRetakeBranches(json.retakeBranches ?? []);
       const start = json.startsAt ? new Date(json.startsAt) : null;
       setOpensAt(start && start.getTime() > Date.now() ? start : null);
     })().catch(() => {
@@ -156,11 +153,6 @@ export default function OpenExamJoinPage() {
             ) : guestJoin ? (
               <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700">
                 Section A: 25 multiple-choice questions, 2 marks each, no negative marking (50 marks, 30 min). Section B: eight programs — three Easy (5 marks), three Moderate (15 marks) and two Difficult (20 marks) (100 marks, 60 min). Use C, Java, or Python. Both sections are compulsory. The open-link report shows every question and the coding evaluation parameters.
-              </p>
-            ) : null}
-            {retakeBranches.length ? (
-              <p className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-950">
-                {retakeBranches.join(' and ')} students can write this exam a second time. Use the same email and roll number. The second result replaces the first.
               </p>
             ) : null}
             {kind === 'dsa_hard_open' ? (
