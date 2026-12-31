@@ -1,13 +1,21 @@
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { formatScorePercentLabel } from '@/lib/format-score';
+import {
+  openLinkMissingCodeLabel,
+  openLinkReportNotes,
+  openLinkStudentAnswerLabel,
+  tidyOpenLinkScorecard,
+} from '@/lib/placement/open-link-report';
 import type { PlacementScorecard } from '@/lib/placement/types';
 
 function lastY(doc: jsPDF, fallback: number): number {
   return (doc as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? fallback;
 }
 
-export function buildOpenLinkReportPdfDoc(scorecard: PlacementScorecard): jsPDF {
+export function buildOpenLinkReportPdfDoc(stored: PlacementScorecard): jsPDF {
+  const scorecard = tidyOpenLinkScorecard(stored);
+  const mcqMissing = Boolean(scorecard.openLinkMeta?.mcqAnswersMissing);
   const doc = new jsPDF();
   doc.setFontSize(16);
   doc.text('Open-link examination report', 14, 18);
@@ -29,52 +37,74 @@ export function buildOpenLinkReportPdfDoc(scorecard: PlacementScorecard): jsPDF 
     44,
   );
 
-  autoTable(doc, {
-    startY: 50,
+  let top = 50;
+  const notes = openLinkReportNotes(scorecard);
+  if (scorecard.gradingPending) notes.push('Programs were still being graded when this PDF was made.');
+  doc.setFontSize(8.5);
+  for (const note of notes) {
+    const lines = doc.splitTextToSize(`Note: ${note}`, 180) as string[];
+    doc.text(lines, 14, top);
+    top += lines.length * 4 + 1;
+  }
+
+  const hasMcqs = Boolean(scorecard.mcqReviews?.length);
+  if (hasMcqs) autoTable(doc, {
+    startY: top,
     head: [['#', 'Question', 'Student answer', 'Correct answer', 'Marks']],
     body: (scorecard.mcqReviews ?? []).map((row) => [
       String(row.position),
       row.question,
-      row.studentAnswer ? `${row.studentAnswer}${row.studentAnswerText ? ` · ${row.studentAnswerText}` : ''}` : 'Not answered',
+      row.studentAnswer ? `${row.studentAnswer}${row.studentAnswerText ? ` · ${row.studentAnswerText}` : ''}` : openLinkStudentAnswerLabel(scorecard),
       `${row.correctAnswer}${row.correctAnswerText ? ` · ${row.correctAnswerText}` : ''}`,
-      `${row.earned} / ${row.marks}`,
+      `${mcqMissing ? '-' : row.earned} / ${row.marks}`,
     ]),
     styles: { fontSize: 7, cellWidth: 'wrap' },
     columnStyles: { 1: { cellWidth: 70 } },
   });
 
-  let y = lastY(doc, 60) + 10;
+  let y = hasMcqs ? lastY(doc, 60) + 10 : top + 4;
+  const write = (text: string, size: number, gap: number, font = 'helvetica') => {
+    doc.setFont(font, 'normal');
+    doc.setFontSize(size);
+    for (const line of doc.splitTextToSize(text.replace(/\t/g, '  '), 180) as string[]) {
+      if (y > 282) {
+        doc.addPage();
+        y = 20;
+      }
+      doc.text(line, 14, y);
+      y += gap;
+    }
+    doc.setFont('helvetica', 'normal');
+  };
   for (const problem of scorecard.problemResults ?? []) {
     if (y > 250) {
       doc.addPage();
       y = 20;
     }
-    doc.setFontSize(11);
-    doc.text(`P${problem.position}. ${problem.title}`, 14, y);
-    y += 6;
-    doc.setFontSize(9);
-    doc.text(
-      `${problem.language || 'No language'} · Tests ${problem.passedTests}/${problem.totalTests || '—'} · ${problem.earned} / ${problem.marks} marks`,
-      14,
-      y,
+    write(`P${problem.position}. ${problem.title}`, 11, 5);
+    y += 1;
+    write(
+      `${problem.language || 'No language'} · Tests ${problem.passedTests}/${problem.totalTests || '-'} · ${problem.earned} / ${problem.marks} marks`,
+      9,
+      4.5,
     );
-    y += 4;
-    autoTable(doc, {
-      startY: y,
-      head: [['Parameter', 'Earned', 'Max']],
-      body: (problem.rubric?.parameters ?? []).map((param) => [param.label, String(param.earned), String(param.maxPoints)]),
-      styles: { fontSize: 8 },
-    });
-    y = lastY(doc, y) + 6;
-    const source = problem.sourceCode?.trim() || 'No program submitted.';
-    const lines = doc.splitTextToSize(source, 180);
-    if (y + lines.length * 4 > 280) {
-      doc.addPage();
-      y = 20;
+    if (problem.statement) write(problem.statement, 8, 3.6);
+    y += 1;
+    const code = problem.sourceCode?.trim();
+    if (code && !scorecard.gradingPending && problem.rubric?.parameters?.length) {
+      autoTable(doc, {
+        startY: y,
+        head: [['Parameter', 'Earned', 'Max']],
+        body: problem.rubric.parameters.map((param) => [param.label, String(param.earned), String(param.maxPoints)]),
+        styles: { fontSize: 8 },
+      });
+      y = lastY(doc, y) + 6;
+    } else {
+      y += 2;
     }
-    doc.setFontSize(8);
-    doc.text(lines, 14, y);
-    y += lines.length * 4 + 8;
+    if (code) write(problem.recovered ? "Student's code (recovered from run history):" : "Student's code:", 9, 4.5);
+    write(code || openLinkMissingCodeLabel(scorecard), 8, 3.6, code ? 'courier' : 'helvetica');
+    y += 8;
   }
 
   return doc;

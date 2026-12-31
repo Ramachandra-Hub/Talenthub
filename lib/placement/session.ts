@@ -8,6 +8,7 @@ import {
 } from '@/lib/placement/config';
 import { PROGRAMMING_SECTION_PROBLEM_COUNT } from '@/lib/placement/elevatex-exam-config';
 import { buildPlacementQuestions } from '@/lib/placement/question-banks';
+import { customCodingDescription, customMcqDescription, customSectionName } from '@/lib/exams/custom-open-paper';
 import type {
   PlacementCandidate,
   PlacementSectionId,
@@ -138,6 +139,7 @@ export function repairPlacementSession(session: PlacementSession): PlacementSess
     programmingProblems: session.programmingProblemBank ?? [],
     fixedMcqs: session.fixedMcqs,
     programmingCount: session.fixedMcqs?.length ? session.programmingProblemBank?.length : undefined,
+    keepProgramIds: Boolean(session.candidate.openLinkPaper || session.fixedMcqs?.length),
   });
   const sectionStates = { ...session.sectionStates };
   let changed = false;
@@ -299,6 +301,7 @@ export function buildPlacementSession(
     programmingProblems: programmingBank,
     fixedMcqs: options.fixedMcqs,
     programmingCount: options.programmingCount,
+    keepProgramIds: Boolean(candidate.openLinkPaper || options.fixedMcqs?.length),
   });
   const sectionStates: Partial<Record<PlacementSectionId, PlacementSectionState>> = {};
 
@@ -507,6 +510,23 @@ export function activePlacementSectionsForSession(session: PlacementSession) {
         : defaultEnabledPlacementSectionIds();
   const sections = getActivePlacementSections(ids);
   if (!session.candidate.openLinkPaper && !session.fixedMcqs?.length) return sections;
+  const custom = session.candidate.customPaper;
+  if (custom) {
+    return sections.map((section) => {
+      const isMcq = section.id === 'technical';
+      const name = customSectionName(isMcq ? 'mcq' : 'coding', custom);
+      return {
+        ...section,
+        name,
+        short: name.split(' · ')[0]!,
+        description: isMcq ? customMcqDescription(custom) : customCodingDescription(custom),
+        marks: isMcq ? custom.mcqCount * custom.mcqMarks : custom.programMarks,
+        durationSec: resolveExamDurationSec(session.candidate),
+        questionCount: isMcq ? custom.mcqCount : custom.programCount,
+        negativeMarking: 0,
+      };
+    });
+  }
   return sections.map((section) => {
     if (section.id === 'technical') {
       return {

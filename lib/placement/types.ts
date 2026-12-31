@@ -92,6 +92,8 @@ export type PlacementCandidate = {
   programmingDefaultLanguage?: 'c' | 'python';
   /** Open-link paper scored with the technical-assessment mark scheme. */
   openLinkPaper?: boolean;
+  /** Settings of an uploaded open-link paper. */
+  customPaper?: import('@/lib/exams/custom-open-paper').CustomPaperMeta;
 };
 
 export type PlacementMcqAnswerMap = Record<string, string | null>;
@@ -209,6 +211,9 @@ export type PlacementScorecard = {
     language?: string | null;
     sourceCode?: string | null;
     rubric?: CodingRubricReport | null;
+    statement?: string;
+    /** Code taken from the student's runs during the exam because the submission held none. */
+    recovered?: boolean;
   }>;
   /** Open-link MCQ answers written by the student, saved with the report. */
   mcqReviews?: Array<{
@@ -226,4 +231,20 @@ export type PlacementScorecard = {
   codingAnalysis?: CodingDeepAnalysis | null;
   /** True when coding was deferred at submit and full rubrics are still pending. */
   gradingPending?: boolean;
+  openLinkMeta?: OpenLinkReportMeta;
+};
+
+export type OpenLinkReportMeta = {
+  /** The browser never submitted, so the server closed the attempt with the autosaved answers. */
+  closedByServer?: boolean;
+  /** Individual MCQ answers were never stored for this attempt. */
+  mcqAnswersMissing?: boolean;
+  /** Programs were recovered from the run history. */
+  recoveredCode?: boolean;
+  /** The run history was searched for this attempt. */
+  historyChecked?: boolean;
+  /** Overall percentage recorded at the time, kept when no MCQ answers exist. */
+  keptPercentage?: number;
+  /** MCQ marks recorded at the time when the individual answers are missing. */
+  keptMcqSection?: PlacementSectionScore;
 };

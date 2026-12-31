@@ -41,6 +41,7 @@ export type ExamDetailsDto = {
   published_test_id?: string | null;
   open_link_enabled?: boolean;
   open_link_token?: string | null;
+  open_link_no_camera_token?: string | null;
   open_link_password?: string | null;
   subjects: SubjectDto[];
 };

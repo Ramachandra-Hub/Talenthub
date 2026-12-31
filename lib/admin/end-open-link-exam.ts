@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/prisma';
+import { isElevateXTestId } from '@/lib/elevatex';
 import { DSA_HARD_OPEN_PREFIX } from '@/lib/exams/dsa-hard-open-constants';
 import { newOpenLinkToken } from '@/lib/exams/open-exam-link';
 import { isUuidAttemptId } from '@/lib/db/resolve-test-id-for-insert';
@@ -66,6 +67,7 @@ export async function endOpenLinkExamByOverviewId(overviewId: string): Promise<E
       endTime: now,
       // Rotate token so old join URLs stop resolving immediately.
       openLinkToken: newOpenLinkToken(),
+      openLinkNoCameraToken: newOpenLinkToken(),
     },
   });
 
@@ -75,7 +77,8 @@ export async function endOpenLinkExamByOverviewId(overviewId: string): Promise<E
       ? {
           OR: [
             { facultyExamRequestId: exam.facultyExamRequestId },
-            ...(testId ? [{ testId }] : []),
+            // Every ElevateX exam shares one test id, so matching on it would end unrelated exams.
+            ...(testId && !isElevateXTestId(testId) ? [{ testId }] : []),
           ],
         }
       : testId

@@ -44,11 +44,21 @@ export async function POST(request: Request) {
       if (!limit.ok) return NextResponse.json({ error: 'Too many requests. Retrying shortly.' }, { status: 429 });
     }
 
-    const exam = await resolveAssignedElevateX(userId, String(body.scheduleId ?? ''));
+    // A second attempt starts only when the student asks for it.
+    const exam = await resolveAssignedElevateX(userId, String(body.scheduleId ?? ''), {
+      startRetake: action === 'start' && body.retake === true,
+    });
     if (!exam) {
       return NextResponse.json(
         { completed: false, examWindowOpen: false, error: 'Your roll number is not on the roster for this examination.' },
         { status: 403 },
+      );
+    }
+    if (action !== 'start' && exam.retake?.active && body.attemptId === exam.retake.firstId) {
+      // A late retry from the first attempt must never touch the second.
+      return NextResponse.json(
+        action === 'progress' ? { saved: false, completed: true } : { ok: true, attemptId: exam.retake.firstId, alreadyCompleted: true },
+        { headers: NO_STORE },
       );
     }
     if (action !== 'start' && body.attemptId !== exam.attemptId) {

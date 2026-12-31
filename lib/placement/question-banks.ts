@@ -187,6 +187,8 @@ export function buildPlacementQuestions(input: {
   programmingProblems?: ProgrammingProblem[];
   fixedMcqs?: Question[];
   programmingCount?: number;
+  /** Open-link papers are graded on the server by program id, so ids must not change. */
+  keepProgramIds?: boolean;
 }): {
   technicalMcq: Question[];
   technicalCoding: ProgrammingProblem[];
@@ -255,7 +257,9 @@ export function buildPlacementQuestions(input: {
     input.programmingCount ?? getPlacementSection('programming').questionCount ?? PROGRAMMING_SECTION_PROBLEM_COUNT;
   const programming =
     enabled.has('programming') && input.programmingProblems?.length
-      ? pickProgrammingProblemsForExam(seed, input.programmingProblems, programmingCount)
+      ? input.keepProgramIds
+        ? input.programmingProblems
+        : pickProgrammingProblemsForExam(seed, input.programmingProblems, programmingCount)
       : [];
 
   return {

@@ -18,6 +18,10 @@ export default function OpenExamJoinPage() {
   const [duration, setDuration] = useState<number | null>(null);
   const [kind, setKind] = useState<'exam' | 'dsa_hard_open' | 'elevatex'>('exam');
   const [guestJoin, setGuestJoin] = useState(true);
+  const [cameraRequired, setCameraRequired] = useState(true);
+  const [paperSummary, setPaperSummary] = useState<string | null>(null);
+  const [retakeBranches, setRetakeBranches] = useState<string[]>([]);
+  const [opensAt, setOpensAt] = useState<Date | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [rollNumber, setRollNumber] = useState('');
   const [password, setPassword] = useState('');
@@ -39,6 +43,10 @@ export default function OpenExamJoinPage() {
         duration?: number;
         kind?: 'exam' | 'dsa_hard_open' | 'elevatex';
         guestJoin?: boolean;
+        cameraRequired?: boolean;
+        paperSummary?: string;
+        startsAt?: string;
+        retakeBranches?: string[];
       };
       if (cancelled) return;
       if (!res.ok) {
@@ -49,6 +57,11 @@ export default function OpenExamJoinPage() {
       setDuration(json.duration ?? null);
       setKind(json.kind === 'dsa_hard_open' ? 'dsa_hard_open' : json.kind === 'elevatex' ? 'elevatex' : 'exam');
       setGuestJoin(json.guestJoin !== false && json.kind !== 'dsa_hard_open');
+      setCameraRequired(json.cameraRequired !== false);
+      setPaperSummary(json.paperSummary ?? null);
+      setRetakeBranches(json.retakeBranches ?? []);
+      const start = json.startsAt ? new Date(json.startsAt) : null;
+      setOpensAt(start && start.getTime() > Date.now() ? start : null);
     })().catch(() => {
       if (!cancelled) setLoadError('Could not load this exam link.');
     });
@@ -56,6 +69,14 @@ export default function OpenExamJoinPage() {
       cancelled = true;
     };
   }, [token]);
+
+  useEffect(() => {
+    if (!opensAt) return;
+    const timer = window.setInterval(() => {
+      if (opensAt.getTime() <= Date.now()) setOpensAt(null);
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [opensAt]);
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -110,13 +131,36 @@ export default function OpenExamJoinPage() {
       <div className="relative z-10 mx-auto w-full max-w-lg">
         <AuthCard
           title={title}
-          description={`${COLLEGE.rce} open exam link. Enter your name, roll number, branch, year, and email to start.`}
+          description={
+            cameraRequired
+              ? `${COLLEGE.rce} open exam link. Enter your name, roll number, branch, year, and email to start. Camera and microphone are required.`
+              : `${COLLEGE.rce} open exam link for students without a camera. Enter your name, roll number, branch, year, and email. Start exam opens the paper directly.`
+          }
         >
           <form onSubmit={onSubmit} className="space-y-5">
             {duration ? <p className="text-sm text-slate-600">Duration: {duration} minutes</p> : null}
-            {guestJoin ? (
+            {!cameraRequired ? (
+              <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+                This link is only for students who do not have a camera. After you press Start exam, the paper opens without asking for camera permission.
+              </p>
+            ) : null}
+            {opensAt ? (
+              <p role="status" className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-950">
+                This exam opens on {opensAt.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}. You can start then.
+              </p>
+            ) : null}
+            {guestJoin && paperSummary ? (
+              <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700 whitespace-pre-line">
+                {paperSummary}
+              </p>
+            ) : guestJoin ? (
               <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700">
                 Section A: 25 multiple-choice questions, 2 marks each, no negative marking (50 marks, 30 min). Section B: eight programs — three Easy (5 marks), three Moderate (15 marks) and two Difficult (20 marks) (100 marks, 60 min). Use C, Java, or Python. Both sections are compulsory. The open-link report shows every question and the coding evaluation parameters.
+              </p>
+            ) : null}
+            {retakeBranches.length ? (
+              <p className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-950">
+                {retakeBranches.join(' and ')} students can write this exam a second time. Use the same email and roll number. The second result replaces the first.
               </p>
             ) : null}
             {kind === 'dsa_hard_open' ? (
@@ -165,10 +209,10 @@ export default function OpenExamJoinPage() {
 
             <Button
               type="submit"
-              disabled={loading}
+              disabled={loading || Boolean(opensAt)}
               className="w-full h-12 text-base font-semibold rounded-xl bg-gradient-to-r from-[#1e3a5f] to-[#16304f] text-white"
             >
-              {loading ? 'Starting…' : 'Start exam →'}
+              {loading ? 'Starting…' : opensAt ? 'Exam has not started' : 'Start exam →'}
             </Button>
           </form>
         </AuthCard>

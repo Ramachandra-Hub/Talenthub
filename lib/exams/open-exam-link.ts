@@ -7,6 +7,7 @@ import { studentTakeUrlForTestId } from '@/lib/exam-builder/elevatex-exam';
 import { isElevateXTestId } from '@/lib/elevatex';
 import { academicYearsMatch } from '@/lib/academic-year-match';
 import * as XLSX from 'xlsx';
+import { retakeBranchesForExam } from '@/lib/elevatex/open-link-retake';
 
 /** Keep in sync with `DSA_HARD_OPEN_PREFIX` in dsa-hard-open.ts (no circular import). */
 const DSA_HARD_OPEN_PREFIX = 'dsa_hard_open:';
@@ -28,6 +29,20 @@ export function openJoinPath(token: string): string {
   return `/join/${token}`;
 }
 
+function openTokenWhere(token: string) {
+  return {
+    OR: [{ openLinkToken: token }, { openLinkNoCameraToken: token }],
+  };
+}
+
+/** Camera is waived only when the student opened the separate no-camera token. */
+export function cameraRequiredForOpenToken(
+  noCameraToken: string | null | undefined,
+  token: string,
+): boolean {
+  return !noCameraToken || noCameraToken !== token;
+}
+
 export function resolveOpenLinkPassword(stored: string | null | undefined): string {
   return stored?.trim() ?? '';
 }
@@ -40,31 +55,56 @@ export type OpenExamPublicInfo = {
   kind: 'exam' | 'dsa_hard_open' | 'elevatex';
   yearRestriction: 'IV Year' | null;
   guestJoin: boolean;
+  cameraRequired: boolean;
+  /** Description of an uploaded paper. Absent for the built-in paper. */
+  paperSummary?: string;
+  startsAt?: string;
+  /** Branches whose students may write this exam a second time. */
+  retakeBranches?: readonly string[];
 };
 
 export async function getOpenExamByToken(token: string): Promise<OpenExamPublicInfo | null> {
-  const exam = await prisma.exam.findUnique({
-    where: { openLinkToken: token },
+  const exam = await prisma.exam.findFirst({
+    where: openTokenWhere(token),
     select: {
+      id: true,
       title: true,
       duration: true,
       openLinkEnabled: true,
       openLinkPassword: true,
+      openLinkNoCameraToken: true,
       publishedTestId: true,
       status: true,
       endTime: true,
+      startTime: true,
+      facultyExamRequestId: true,
     },
   });
   if (!exam?.openLinkEnabled || !exam.publishedTestId) return null;
   if (exam.status === 'ended' || exam.endTime.getTime() <= Date.now()) return null;
   const isDsaHard = isDsaHardOpenPublishedId(exam.publishedTestId);
   const elevatex = !isDsaHard && isElevateXTestId(exam.publishedTestId);
+  let paperSummary: string | undefined;
+  if (elevatex && exam.facultyExamRequestId) {
+    const request = await prisma.facultyExamRequest.findUnique({
+      where: { id: exam.facultyExamRequestId },
+      select: { topic: true },
+    });
+    const { parseElevateXExamConfig } = await import('@/lib/placement/elevatex-exam-config');
+    const custom = parseElevateXExamConfig(request?.topic)?.customPaper;
+    if (custom) paperSummary = (await import('@/lib/exams/custom-open-paper')).customPaperSummary(custom);
+  }
+  const retakeBranches = elevatex ? retakeBranchesForExam(exam.id) : null;
   return {
+    ...(paperSummary ? { paperSummary } : {}),
+    ...(retakeBranches ? { retakeBranches } : {}),
+    startsAt: exam.startTime?.toISOString(),
     title: exam.title,
     duration: exam.duration,
     kind: isDsaHard ? 'dsa_hard_open' : elevatex ? 'elevatex' : 'exam',
     yearRestriction: isDsaHard ? 'IV Year' : null,
     guestJoin: !isDsaHard,
+    cameraRequired: isDsaHard || cameraRequiredForOpenToken(exam.openLinkNoCameraToken, token),
     defaultPassword: resolveOpenLinkPassword(exam.openLinkPassword),
     token,
   };
@@ -72,17 +112,22 @@ export async function getOpenExamByToken(token: string): Promise<OpenExamPublicI
 
 export async function findOpenLinkMembership(userId: string, requestId: string) {
   const exam = await prisma.exam.findFirst({
-    where: { facultyExamRequestId: requestId, openLinkEnabled: true },
-    select: { id: true },
+    // Students who were mid-exam when an admin ended it can still hand in their answers.
+    where: {
+      facultyExamRequestId: requestId,
+      OR: [{ openLinkEnabled: true }, { status: 'ended', openLinkToken: { not: null } }],
+    },
+    select: { id: true, openLinkEnabled: true },
   });
   if (!exam) return null;
   const entry = await prisma.examOpenLinkEntry.findFirst({
     where: { examId: exam.id, userId },
-    select: { rollNumber: true, fullName: true, email: true, branch: true, year: true },
+    select: { rollNumber: true, fullName: true, email: true, branch: true, year: true, cameraRequired: true },
   });
   if (!entry) return null;
   const user = await prisma.user.findUnique({ where: { id: userId }, select: { fullName: true } });
   return {
+    examId: exam.id,
     requestId,
     scheduleId: null,
     slotNumber: null,
@@ -92,6 +137,8 @@ export async function findOpenLinkMembership(userId: string, requestId: string) 
     hallTicket: entry.rollNumber,
     email: entry.email,
     branch: entry.branch,
+    cameraRequired: entry.cameraRequired !== false,
+    closed: !exam.openLinkEnabled,
   };
 }
 
@@ -113,8 +160,8 @@ export async function joinOpenExam(input: {
   branch?: string;
   year?: string;
 }): Promise<JoinOpenExamResult> {
-  const examPeek = await prisma.exam.findUnique({
-    where: { openLinkToken: input.token },
+  const examPeek = await prisma.exam.findFirst({
+    where: openTokenWhere(input.token),
     select: { publishedTestId: true, openLinkEnabled: true },
   });
   if (examPeek?.openLinkEnabled && !isDsaHardOpenPublishedId(examPeek.publishedTestId)) {
@@ -149,12 +196,13 @@ async function joinOpenLinkGuest(input: {
   const invalid = validateOpenLinkGuest(details);
   if (invalid) throw new Error(invalid);
 
-  const exam = await prisma.exam.findUnique({
-    where: { openLinkToken: input.token },
+  const exam = await prisma.exam.findFirst({
+    where: openTokenWhere(input.token),
     select: {
       id: true,
       duration: true,
       openLinkEnabled: true,
+      openLinkNoCameraToken: true,
       publishedTestId: true,
       facultyExamRequestId: true,
       status: true,
@@ -165,6 +213,7 @@ async function joinOpenLinkGuest(input: {
   if (!exam?.openLinkEnabled || !exam.publishedTestId || !exam.facultyExamRequestId) {
     throw new Error('This open exam link is not active.');
   }
+  const cameraRequired = cameraRequiredForOpenToken(exam.openLinkNoCameraToken, input.token);
   const now = Date.now();
   if (exam.status === 'ended' || exam.endTime.getTime() <= now) throw new Error('This open exam has ended.');
   if (exam.startTime.getTime() > now) throw new Error('This open exam has not started yet.');
@@ -192,6 +241,18 @@ async function joinOpenLinkGuest(input: {
   const loginRoll = guestRollForEmail(email);
   const authEmail = guestAuthEmail(loginRoll);
   const existing = await prisma.user.findFirst({ where: { OR: [{ rollNumber: loginRoll }, { email: authEmail }] } });
+  if (existing && retakeBranchesForExam(exam.id)) {
+    // The branch decides who gets a second attempt, so it is fixed once the exam has started.
+    const started = await prisma.testAttempt.findFirst({
+      where: { userId: existing.id, scheduleId: schedule.id },
+      select: { answers: true },
+    });
+    if (started) {
+      const snap = (started.answers as { __openLinkStudent?: { branch?: string | null } } | null)?.__openLinkStudent;
+      const joined = await prisma.examOpenLinkEntry.findFirst({ where: { examId: exam.id, userId: existing.id }, select: { branch: true } });
+      details.branch = snap?.branch || joined?.branch || details.branch;
+    }
+  }
   const passwordHash = existing?.passwordHash || (await hashPassword(guestPasswordHashSeed()));
   const fullName = details.fullName.trim();
   const user = existing
@@ -223,6 +284,7 @@ async function joinOpenLinkGuest(input: {
     branch: details.branch,
     year: details.year,
     userId: user.id,
+    cameraRequired,
   };
   const prior =
     (await prisma.examOpenLinkEntry.findFirst({ where: { examId: exam.id, userId: user.id } })) ??
@@ -290,8 +352,8 @@ async function joinRosterOpenExam(input: {
 
   if (!rollNumber) throw new Error('Roll number is required.');
 
-  const exam = await prisma.exam.findUnique({
-    where: { openLinkToken: input.token },
+  const exam = await prisma.exam.findFirst({
+    where: openTokenWhere(input.token),
     select: {
       id: true,
       title: true,
@@ -466,6 +528,7 @@ export function openLinkEntriesToXlsxBuffer(
     totalMarks?: number | null;
     percentage?: number | null;
     submittedAt?: Date | null;
+    gradingPending?: boolean;
   }[],
 ): Buffer {
   const sheet = rows.map((row, index) => ({
@@ -481,6 +544,7 @@ export function openLinkEntriesToXlsxBuffer(
     Percentage: row.percentage ?? '',
     'Submitted at': row.submittedAt ? row.submittedAt.toISOString() : '',
     Exam: examTitle,
+    Status: row.gradingPending ? 'Programs still being graded' : row.submittedAt ? 'Final' : '',
   }));
   const wb = XLSX.utils.book_new();
   const ws = XLSX.utils.json_to_sheet(

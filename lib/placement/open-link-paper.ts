@@ -63,6 +63,44 @@ export function openLinkCodingProblems(seed = 'open-link'): ProgrammingProblem[]
   return problems;
 }
 
+const LETTERS = ['A', 'B', 'C', 'D'];
+// "All of the above" and similar options only make sense in their original place.
+const FIXED_OPTION = /\b(all|none|both|neither)\b.*\b(above|these|them)\b|\bboth\s*\(?[a-d]\)?\s*(and|&)/i;
+
+/**
+ * The same paper in one student's own order: questions, options and programs are jumbled.
+ * Ids never change, and grading rebuilds this exact order from the attempt id.
+ */
+export function openLinkPaperForAttempt(
+  mcqs: Question[],
+  programs: ProgrammingProblem[],
+  attemptId: string,
+): { mcqs: Question[]; programs: ProgrammingProblem[] } {
+  const jumbled = mcqs.map((q) => {
+    const options = (q.options?.length === 4 ? q.options : [q.option_a, q.option_b, q.option_c, q.option_d]).map((o) => String(o ?? ''));
+    const correct = LETTERS.indexOf(String(q.correct_answer ?? '').trim().toUpperCase().charAt(0));
+    if (correct < 0 || options.some((o) => FIXED_OPTION.test(o))) return q;
+    const order = [0, 1, 2, 3];
+    shuffleInPlace(order, forkRng(attemptId, `open-link-options:${q.id}`));
+    const shown = order.map((i) => options[i]!);
+    const at = order.indexOf(correct);
+    return {
+      ...q,
+      options: shown,
+      option_a: shown[0],
+      option_b: shown[1],
+      option_c: shown[2],
+      option_d: shown[3],
+      correct_answer: LETTERS[at]!,
+      explanation: `Correct answer: (${LETTERS[at]}) ${shown[at]}`,
+    };
+  });
+  shuffleInPlace(jumbled, forkRng(attemptId, 'open-link-mcq-order'));
+  const jumbledPrograms = [...programs];
+  shuffleInPlace(jumbledPrograms, forkRng(attemptId, 'open-link-program-order'));
+  return { mcqs: jumbled, programs: jumbledPrograms };
+}
+
 export function openLinkProblemMarks(problem: ProgrammingProblem): number {
   if (typeof problem.marks === 'number' && problem.marks > 0) return problem.marks;
   if (problem.difficulty === 'Easy') return 5;

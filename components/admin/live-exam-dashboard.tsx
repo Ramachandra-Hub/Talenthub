@@ -1,12 +1,12 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { formatMarks, formatScorePercentLabel } from '@/lib/format-score';
+import Link from 'next/link';
+import { formatMarks } from '@/lib/format-score';
 import { cn } from '@/lib/utils';
 import { ADMIN_EXAM_TYPE_META } from '@/lib/admin/exam-type';
 import { downloadTestReportPdf } from '@/lib/admin/export-test-report-pdf';
 import { scheduleLabelForTestOverview } from '@/lib/admin/test-overview-report';
-import { Button } from '@/components/ui/button';
 import { ElevateXLiveResultsPanel } from '@/components/admin/elevatex-live-results-panel';
 import { ElevateXScorecardReportModal } from '@/components/admin/elevatex-scorecard-report-modal';
 import { useElevateXScorecardModal } from '@/hooks/use-elevatex-scorecard-modal';
@@ -49,6 +49,13 @@ type LiveBoardEntry = {
   submitted_at: string | null;
   updated_at: string;
   rank: number;
+  branch?: string;
+  camera_required?: boolean | null;
+  started_at?: string | null;
+  attempt_number?: number;
+  grading_pending?: boolean;
+  answered?: number;
+  programs?: number;
 };
 
 type LiveBoard = {
@@ -63,6 +70,7 @@ type LiveBoard = {
     roll_number: string;
     score: number;
   } | null;
+  open_link?: { exam_id: string; has_no_camera_link: boolean; joined: number; mcq_count: number; program_count: number };
 };
 
 type LiveWritingEntry = LiveBoardEntry & {
@@ -145,84 +153,116 @@ async function downloadSlotReport(meta: EndedReportMeta, testTitle: string): Pro
   return true;
 }
 
-function PodiumCard({
-  entry,
-  place,
+const SERIF = { fontFamily: "var(--font-hub-display), 'Libre Baskerville', Georgia, serif" };
+
+const SHORT_BRANCH: Record<string, string> = {
+  'Civil Engineering': 'Civil',
+  'Mechanical Engineering': 'Mechanical',
+  'Electrical & Electronics Engineering': 'EEE',
+  'Electronics & Communication Engineering': 'ECE',
+  'Computer Science Engineering': 'CSE',
+  'Computer Science Engineering (Cyber Security)': 'CSE Cyber Security',
+  'Computer Science Engineering (Internet of Things)': 'CSE IoT',
+  'Artificial Intelligence and Data Science': 'AI & DS',
+  'Artificial Intelligence & Machine Learning': 'AI & ML',
+  'Master of Computer Applications (MCA)': 'MCA',
+};
+const shortBranch = (b?: string) => (b ? SHORT_BRANCH[b] ?? b : '');
+const clock = (iso: string) =>
+  new Date(iso).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true }).toLowerCase();
+const percent = (n: number) => `${(Math.round(n * 10) / 10).toFixed(1)}%`;
+const canReport = (e: LiveBoardEntry) => Boolean(e.submitted_at) && !e.attempt_id.startsWith('session-');
+const linkLabel = (e: LiveBoardEntry) => (e.camera_required == null ? '' : e.camera_required ? 'With camera' : 'Without camera');
+
+type LinkFilter = 'all' | 'camera' | 'no-camera';
+type ViewFilter = 'all' | 'submitted' | 'writing';
+
+function Segmented<T extends string>({
+  label,
+  value,
+  onChange,
+  options,
 }: {
-  entry: LiveBoardEntry | undefined;
-  place: 1 | 2 | 3;
+  label: string;
+  value: T;
+  onChange: (v: T) => void;
+  options: Array<[T, string, number]>;
 }) {
-  const heights = { 1: 'h-[168px]', 2: 'h-[132px]', 3: 'h-[118px]' } as const;
-  const medals = { 1: '🥇', 2: '🥈', 3: '🥉' } as const;
-  const medalLabels = { 1: 'Gold', 2: 'Silver', 3: 'Bronze' } as const;
-  const ringClass = {
-    1: 'ring-amber-300/80 shadow-[0_0_42px_rgba(255,215,0,0.45)]',
-    2: 'ring-slate-200/70 shadow-[0_0_28px_rgba(226,232,240,0.25)]',
-    3: 'ring-amber-600/60 shadow-[0_0_24px_rgba(180,83,9,0.28)]',
-  } as const;
-
-  if (!entry) {
-    return (
-      <div
-        className={cn(
-          'flex flex-col items-center justify-end rounded-t-2xl border border-dashed border-white/15 bg-white/5 px-3 pb-4',
-          heights[place],
-          place === 1 ? 'order-2 sm:scale-105' : place === 2 ? 'order-1' : 'order-3',
-        )}
-      >
-        <span className="text-2xl opacity-40">{medals[place]}</span>
-        <p className="text-[10px] font-bold uppercase tracking-wider text-violet-200/50 mt-1">
-          {medalLabels[place]}
-        </p>
-        <p className="text-xs text-violet-200/50 mt-2">Waiting…</p>
-      </div>
-    );
-  }
-
-  const submitted = entry.submitted_at
-    ? new Date(entry.submitted_at).toLocaleTimeString()
-    : 'In exam';
-
   return (
-    <div
-      className={cn(
-        'relative flex flex-col items-center justify-end rounded-t-2xl border border-white/20 bg-gradient-to-b from-white/15 to-white/5 px-3 pb-4 ring-2 backdrop-blur-sm',
-        heights[place],
-        ringClass[place],
-        place === 1 ? 'order-2 sm:scale-105 z-10' : place === 2 ? 'order-1' : 'order-3',
-      )}
-    >
-      {place === 1 ? (
-        <div
-          className="pointer-events-none absolute -top-8 left-1/2 h-24 w-24 -translate-x-1/2 rounded-full bg-amber-300/25 blur-2xl animate-pulse"
-          aria-hidden
-        />
-      ) : null}
-      <span className="text-2xl">{medals[place]}</span>
-      <p className="text-[10px] font-bold uppercase tracking-wider text-amber-200/90 mt-1">
-        {medalLabels[place]}
-      </p>
-      <p className="mt-2 text-sm font-bold text-white text-center truncate max-w-[120px]">
-        {entry.student_name}
-      </p>
-      <p className="text-[10px] font-mono text-violet-200/80 truncate max-w-[120px]">
-        {entry.roll_number || '—'}
-      </p>
-      <p
-        className={cn(
-          'mt-2 text-2xl font-black tabular-nums',
-          entry.score >= 80 ? 'text-emerald-300' : entry.score >= 40 ? 'text-amber-300' : 'text-rose-300',
-        )}
-      >
-        {formatScorePercentLabel(entry.score)}
-      </p>
-      {entry.total_marks ? (
-        <p className="text-[10px] font-semibold text-amber-100/90 tabular-nums">
-          {formatMarks(entry.earned_marks)} / {formatMarks(entry.total_marks)} marks
-        </p>
-      ) : null}
-      <p className="text-[10px] text-violet-200/70 mt-1">{submitted}</p>
+    <div role="group" aria-label={label} className="flex w-full overflow-hidden rounded-[4px] border border-[#cfc8b8] bg-white sm:inline-flex sm:w-auto">
+      {options.map(([key, text, count], i) => (
+        <button
+          key={key}
+          type="button"
+          aria-pressed={value === key}
+          onClick={() => onChange(key)}
+          className={cn(
+            'flex-1 px-2 py-1.5 text-[13px] leading-tight transition-colors sm:whitespace-nowrap sm:px-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#a8822f]',
+            i > 0 && 'border-l border-[#cfc8b8]',
+            value === key ? 'bg-[#10243f] text-white' : 'text-[#3d4a5c] hover:bg-[#f3efe6]',
+          )}
+        >
+          {text} <span className={cn('ml-1 tabular-nums', value === key ? 'text-[#d9bd7a]' : 'text-[#7b8494]')}>{count}</span>
+        </button>
+      ))}
     </div>
+  );
+}
+
+function Leader({ entry, place, onOpen }: { entry: LiveBoardEntry | undefined; place: 1 | 2 | 3; onOpen: (e: LiveBoardEntry) => void }) {
+  const first = place === 1;
+  const accent = { 1: '#c9a24d', 2: '#8d97a5', 3: '#a56a43' }[place];
+  const clickable = entry ? canReport(entry) : false;
+  const body = (
+    <>
+      <span className="absolute inset-x-0 top-0 h-[3px]" style={{ background: accent }} aria-hidden />
+      <span className={cn('block text-[44px] leading-none', first ? 'text-[#d9bd7a]' : 'text-[#10243f]/80')} style={SERIF}>
+        {place}
+      </span>
+      {entry ? (
+        <span className="block min-w-0 flex-1">
+          <span className={cn('block truncate text-lg leading-snug', first ? 'text-white' : 'text-[#10243f]')} style={SERIF}>
+            {entry.student_name}
+          </span>
+          <span className={cn('mt-0.5 block truncate text-xs', first ? 'text-[#b9c4d3]' : 'text-[#667085]')}>
+            <span className="font-mono">{entry.roll_number || '—'}</span>
+            {entry.branch ? ` · ${shortBranch(entry.branch)}` : ''}
+          </span>
+          <span className="mt-3 flex items-baseline gap-2 sm:mt-5">
+            <span className={cn('text-[28px] leading-none tabular-nums', first ? 'text-white' : 'text-[#10243f]')} style={SERIF}>
+              {entry.total_marks ? formatMarks(entry.earned_marks) : percent(entry.score)}
+            </span>
+            {entry.total_marks ? (
+              <span className={cn('text-sm tabular-nums', first ? 'text-[#b9c4d3]' : 'text-[#667085]')}>
+                / {formatMarks(entry.total_marks)} · {percent(entry.score)}
+              </span>
+            ) : null}
+          </span>
+          <span className={cn('mt-2 block text-xs', first ? 'text-[#b9c4d3]' : 'text-[#667085]')}>
+            {[
+              entry.grading_pending ? 'Programs being graded' : entry.submitted_at ? `Submitted ${clock(entry.submitted_at)}` : 'Still writing',
+              linkLabel(entry),
+              entry.attempt_number === 2 ? '2nd attempt' : '',
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </span>
+        </span>
+      ) : (
+        <span className={cn('block self-center text-sm', first ? 'text-[#b9c4d3]' : 'text-[#7b8494]')}>Open place</span>
+      )}
+    </>
+  );
+  const cls = cn(
+    'relative flex w-full items-start gap-5 overflow-hidden px-5 py-5 text-left transition-colors sm:px-6 sm:py-7',
+    first ? 'bg-[#10243f]' : 'bg-white',
+  );
+  return clickable && entry ? (
+    <button type="button" onClick={() => onOpen(entry)} aria-label={`Open report for ${entry.student_name}, rank ${place}`} className={cn(cls, first ? 'hover:bg-[#18304f]' : 'hover:bg-[#faf8f3]')}>
+      {body}
+    </button>
+  ) : (
+    <div className={cls}>{body}</div>
   );
 }
 
@@ -277,7 +317,6 @@ export function LiveExamDashboard({ deferPollMs = 0 }: LiveExamDashboardProps) {
       });
       if (!res.ok) {
         setFetchError('Could not load live dashboard');
-        setLive(false);
         return;
       }
 
@@ -327,7 +366,6 @@ export function LiveExamDashboard({ deferPollMs = 0 }: LiveExamDashboardProps) {
       });
     } catch {
       setFetchError('Could not load live dashboard');
-      setLive(false);
     } finally {
       setLoading(false);
     }
@@ -368,72 +406,80 @@ export function LiveExamDashboard({ deferPollMs = 0 }: LiveExamDashboardProps) {
     };
   }, [refresh, deferPollMs, live, loading]);
 
+  const [linkFilter, setLinkFilter] = useState<LinkFilter>('all');
+  const [view, setView] = useState<ViewFilter>('all');
+  const [branch, setBranch] = useState('all');
+  const [query, setQuery] = useState('');
+  const [showLegacy, setShowLegacy] = useState(false);
+
+  const openLink = board?.open_link;
+  const all = useMemo(() => board?.entries ?? [], [board?.entries]);
+  const branches = useMemo(() => [...new Set(all.map((e) => e.branch).filter((b): b is string => Boolean(b)))].sort(), [all]);
+  const inBranch = useMemo(() => (branch === 'all' ? all : all.filter((e) => e.branch === branch)), [all, branch]);
+  const withCamera = inBranch.filter((e) => e.camera_required === true).length;
+  const withoutCamera = inBranch.filter((e) => e.camera_required === false).length;
+
+  // Ranks follow the chosen link and branch, so each group has its own standings.
   const entries = useMemo(() => {
-    const list = board?.entries ?? [];
-    return [...list].sort(
+    const list = inBranch.filter((e) => linkFilter === 'all' || e.camera_required === (linkFilter === 'camera'));
+    const sorted = [...list].sort(
       (a, b) =>
+        (openLink ? Number(Boolean(b.submitted_at)) - Number(Boolean(a.submitted_at)) : 0) ||
         b.score - a.score ||
-        a.roll_number.localeCompare(b.roll_number, undefined, { numeric: true }),
+        (openLink ? a.rank - b.rank : a.roll_number.localeCompare(b.roll_number, undefined, { numeric: true })),
     );
-  }, [board?.entries]);
+    return sorted.map((e, i) => ({ ...e, rank: i + 1 }));
+  }, [inBranch, linkFilter, openLink]);
+
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return entries.filter(
+      (e) =>
+        (view === 'all' || (view === 'submitted') === Boolean(e.submitted_at)) &&
+        (!q || e.student_name.toLowerCase().includes(q) || e.roll_number.toLowerCase().includes(q)),
+    );
+  }, [entries, view, query]);
 
   if (loading) {
     return (
-      <section className="mb-8 rounded-2xl border border-violet-300/30 bg-gradient-to-br from-[#1a0a3e] via-[#2d1b69] to-[#0d2847] p-8 text-center">
-        <p className="text-sm font-semibold uppercase tracking-[0.25em] text-amber-200/90">
-          Live command centre
-        </p>
-        <p className="mt-3 text-violet-100/80 animate-pulse">Checking for live examinations…</p>
+      <section className="mb-8 rounded-md border border-[#ddd6c7] bg-[#faf8f3] px-6 py-8">
+        <p className="text-lg text-[#10243f]" style={SERIF}>Live leaderboard</p>
+        <p className="mt-1 text-sm text-[#667085]">Checking for live examinations…</p>
       </section>
     );
   }
 
-  if (fetchError) {
+  if (fetchError && !showingLive) {
     return (
-      <section className="mb-8 rounded-2xl border border-red-300/40 bg-red-950/40 p-4 text-sm text-red-100">
+      <section role="alert" className="mb-8 flex flex-wrap items-center justify-between gap-3 rounded-md border border-[#e3c4bd] bg-[#fbf1ee] px-5 py-4 text-sm text-[#8a2f20]">
         {fetchError}
+        <button type="button" className="font-semibold underline underline-offset-4" onClick={() => void refresh()}>Try again</button>
       </section>
     );
   }
 
   if (!showingLive) {
     return (
-      <section className="mb-8 rounded-2xl border border-slate-200 bg-slate-50 p-6 text-center">
-        <p className="text-sm font-semibold uppercase tracking-[0.2em] text-slate-500">
-          Live command centre
-        </p>
-        <p className="mt-2 text-slate-600">
-          No examinations are live right now. Open <strong>Tests</strong> or{' '}
-          <strong>Exam schedules</strong> to go live, then students will appear here while writing.
+      <section className="mb-8 rounded-md border border-[#ddd6c7] bg-[#faf8f3] px-6 py-8">
+        <p className="text-lg text-[#10243f]" style={SERIF}>Live leaderboard</p>
+        <p className="mt-1 text-sm text-[#667085]">
+          No examinations are live right now. Open <strong>Tests</strong> or <strong>Exam schedules</strong> to go live, and students will appear here while they write.
         </p>
       </section>
     );
   }
 
-  const multiLive = showingLive && schedules.length > 1;
-  const multiEnded = !showingLive && endedSchedules.length > 1;
-  const submittedEntries = entries
-    .filter((e) => e.submitted_at)
-    .sort((a, b) => b.score - a.score || a.rank - b.rank);
-  const liveLeaders = entries
-    .filter((e) => !e.submitted_at)
-    .sort((a, b) => b.score - a.score || a.rank - b.rank);
-  const podiumSource = submittedEntries.length > 0 ? submittedEntries : liveLeaders;
-  const podium = {
-    first: podiumSource[0],
-    second: podiumSource[1],
-    third: podiumSource[2],
-  };
-  const highestScore =
-    board?.highest_score ?? (entries.length ? Math.max(...entries.map((e) => e.score)) : 0);
-  const topScorer = board?.top_scorer ?? podiumSource[0] ?? null;
-  const podiumLabel =
-    submittedEntries.length > 0
-      ? 'Top performers this session · Gold · Silver · Bronze'
-      : 'Live leaders · partial scores · Gold · Silver · Bronze';
+  const submittedEntries = entries.filter((e) => e.submitted_at);
+  const writingEntries = entries.filter((e) => !e.submitted_at);
+  const leaders = submittedEntries.length ? submittedEntries : writingEntries.filter((e) => e.score > 0);
+  const scored = submittedEntries.length ? submittedEntries : entries;
+  const average = scored.length ? scored.reduce((sum, e) => sum + e.score, 0) / scored.length : null;
+  const highest = scored.length ? Math.max(...scored.map((e) => e.score)) : null;
+  const pending = submittedEntries.filter((e) => e.grading_pending).length;
+  const showLinks = Boolean(openLink && (openLink.has_no_camera_link || all.some((e) => e.camera_required === false)));
 
   const openFullReport = (entry: LiveBoardEntry) => {
-    if (!entry.submitted_at || entry.attempt_id.startsWith('session-')) return;
+    if (!canReport(entry)) return;
     void scorecardModal.open({
       attemptId: entry.attempt_id,
       studentName: entry.student_name,
@@ -441,313 +487,271 @@ export function LiveExamDashboard({ deferPollMs = 0 }: LiveExamDashboardProps) {
     });
   };
 
+  const downloadCsv = () => {
+    const cell = (v: unknown) => {
+      let s = String(v ?? '');
+      // Stops spreadsheet formulas typed into the public join form.
+      if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+      return `"${s.replace(/"/g, '""')}"`;
+    };
+    const lines = [
+      ['Rank', 'Name', 'Roll number', 'Branch', 'Link', 'Attempt', 'Status', 'Marks', 'Out of', 'Percentage', 'Submitted at'],
+      ...visible.map((e) => [
+        e.rank,
+        e.student_name,
+        e.roll_number,
+        e.branch ?? '',
+        linkLabel(e),
+        e.attempt_number ?? 1,
+        e.submitted_at ? (e.grading_pending ? 'Grading' : 'Submitted') : 'Writing',
+        e.earned_marks ?? '',
+        e.total_marks ?? '',
+        e.score,
+        e.submitted_at ? new Date(e.submitted_at).toLocaleString('en-IN') : '',
+      ]),
+    ];
+    const url = URL.createObjectURL(new Blob(['\ufeff' + lines.map((l) => l.map(cell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `leaderboard${linkFilter === 'all' ? '' : linkFilter === 'camera' ? '-with-camera' : '-without-camera'}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   const sessionStartsAt = board?.schedule.starts_at ?? schedules[0]?.starts_at ?? null;
+  const cols = openLink
+    ? 'md:grid-cols-[3rem_minmax(0,2.2fr)_minmax(0,1.1fr)_8.5rem_minmax(0,1.5fr)_7rem_4.5rem]'
+    : 'md:grid-cols-[3rem_minmax(0,2fr)_minmax(0,1.5fr)_8rem_4.5rem]';
+  const stats: Array<[string, string | number, string?]> = [
+    ['Writing now', writingEntries.length, schedules.length > 1 ? `${writingNow.length} across all exams` : undefined],
+    ['Submitted', submittedEntries.length, pending ? `${pending} still being graded` : undefined],
+    ['Average', average == null ? '—' : percent(average), submittedEntries.length ? 'of submitted papers' : 'so far'],
+    ['Highest', highest == null ? '—' : percent(highest), leaders[0]?.student_name],
+  ];
 
   return (
     <>
-    <section className="mb-8 overflow-hidden rounded-2xl border border-violet-400/25 shadow-[0_24px_64px_-16px_rgba(26,10,62,0.65)]">
-      <div className="relative bg-gradient-to-br from-[#1a0a3e] via-[#2d1b69] to-[#0d2847] text-white">
-        <div
-          className="pointer-events-none absolute inset-0 opacity-40"
-          style={{
-            backgroundImage:
-              'radial-gradient(ellipse 80% 50% at 50% 0%, rgba(255,215,0,0.18), transparent 60%), radial-gradient(circle at 20% 80%, rgba(139,92,246,0.2), transparent 40%), radial-gradient(circle at 80% 70%, rgba(59,130,246,0.15), transparent 35%)',
-          }}
-          aria-hidden
-        />
-        <div
-          className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-transparent via-amber-400 to-transparent"
-          aria-hidden
-        />
-
-        <div className="relative p-6 sm:p-8">
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between mb-6">
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-3">
-                {showingLive ? (
-                  <span className="inline-flex items-center gap-2 rounded-full border border-red-400/60 bg-red-500/25 px-3 py-1 text-[11px] font-black uppercase tracking-[0.2em] text-red-100 animate-pulse">
-                    <span className="h-2 w-2 rounded-full bg-red-400" />
-                    Live
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-2 rounded-full border border-slate-300/40 bg-slate-500/25 px-3 py-1 text-[11px] font-black uppercase tracking-[0.2em] text-slate-100">
-                    Ended
-                  </span>
-                )}
-                <span className="text-[11px] font-bold uppercase tracking-[0.28em] text-amber-200/95">
-                  {showingLive ? 'Live leaderboard' : 'Final slot report'}
-                </span>
-              </div>
-              <h2 className="text-2xl sm:text-4xl font-bold mt-3 text-white tracking-tight truncate">
-                {multiLive
-                  ? `${schedules.length} exams live now`
-                  : board?.test_title ?? 'Exam session'}
-              </h2>
-              <p className="text-sm text-violet-200/80 mt-1">
-                {showingLive
-                  ? `This live session only · auto-refresh every ${POLL_MS / 1000}s`
-                  : 'Slot ended · top performers ranked · report downloaded automatically'}
-                {multiLive ? ' · tap a test below when multiple are live' : ''}
+    <section aria-label="Live leaderboard" className="mb-8 overflow-hidden rounded-md border border-[#d6cfbf] bg-[#faf8f3] text-[#10243f] shadow-[0_1px_2px_rgba(16,36,63,0.06),0_12px_32px_-20px_rgba(16,36,63,0.35)]">
+      <header className="border-b-4 border-[#c9a24d] bg-[#10243f] px-5 py-6 sm:px-8 sm:py-7">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <div className="min-w-0">
+            <p className="flex items-center gap-2 text-[13px] text-[#d9bd7a]">
+              <span className="relative flex h-2 w-2" aria-hidden>
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#e5644f] opacity-60 motion-reduce:animate-none" />
+                <span className="relative inline-flex h-2 w-2 rounded-full bg-[#e5644f]" />
+              </span>
+              Live leaderboard
+            </p>
+            <h2 className="mt-2 text-2xl font-normal leading-tight text-white sm:text-[32px]" style={SERIF}>
+              {board?.test_title ?? 'Exam session'}
+            </h2>
+            {board ? (
+              <p className="mt-2 text-sm text-[#b9c4d3]">
+                {board.schedule.slot_number && !openLink ? `Slot ${board.schedule.slot_number} · ` : ''}
+                {new Date(board.schedule.starts_at).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })}, {clock(board.schedule.starts_at)}
+                {board.schedule.ends_at ? ` to ${clock(board.schedule.ends_at)}` : ''}
               </p>
-            </div>
-            {showingLive ? (
-              <div className="rounded-xl border border-amber-400/40 bg-amber-500/15 px-4 py-3 text-center shrink-0">
-                <p className="text-[10px] uppercase tracking-wider text-amber-100/80">Students writing</p>
-                <p className="text-3xl font-black text-amber-200 tabular-nums">{writingNow.length}</p>
-              </div>
             ) : null}
           </div>
+          <div className="shrink-0 text-[13px] text-[#b9c4d3] sm:text-right">
+            {openLink ? (
+              <Link href={`/admin/reports?type=open-link&exam=${openLink.exam_id}`} className="inline-block rounded-[4px] border border-[#c9a24d]/70 px-3.5 py-2 text-[#f1e3c0] transition-colors hover:bg-[#c9a24d] hover:text-[#10243f]">
+                Open full reports
+              </Link>
+            ) : null}
+            <p className="mt-2 tabular-nums" role="status">
+              {fetchError ? 'Connection lost. Retrying…' : refreshedAt ? `Updated ${new Date(refreshedAt).toLocaleTimeString('en-IN')}` : ''}
+            </p>
+          </div>
+        </div>
+        {activeSchedules.length > 1 ? (
+          <div className="mt-5 flex flex-wrap gap-2">
+            {activeBoards.map((b) => (
+              <button
+                key={b.schedule.id}
+                type="button"
+                aria-pressed={b.schedule.id === board?.schedule.id}
+                onClick={() => {
+                  setSelectedId(b.schedule.id);
+                  setBranch('all');
+                  setLinkFilter('all');
+                }}
+                className={cn(
+                  'rounded-[4px] border px-3 py-1.5 text-[13px]',
+                  b.schedule.id === board?.schedule.id ? 'border-white bg-white text-[#10243f]' : 'border-white/25 text-[#d5dce6] hover:border-white/60',
+                )}
+              >
+                {b.schedule.slot_number && !b.open_link ? `Slot ${b.schedule.slot_number} · ` : ''}{b.test_title} · {b.in_progress_count} writing
+              </button>
+            ))}
+          </div>
+        ) : null}
+      </header>
 
-          {multiLive || multiEnded ? (
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 mb-6">
-              {activeBoards.map((b) => {
-                const active = b.schedule.id === selectedId;
-                return (
-                  <button
-                    key={b.schedule.id}
-                    type="button"
-                    onClick={() => setSelectedId(b.schedule.id)}
-                    className={cn(
-                      'rounded-2xl border p-4 text-left transition',
-                      active
-                        ? 'border-amber-300/70 bg-amber-400/20 ring-2 ring-amber-300/50'
-                        : 'border-white/20 bg-white/5 hover:bg-white/10',
-                    )}
-                  >
-                    <p className="text-sm font-semibold text-white truncate">{b.test_title}</p>
-                    <p className="text-[10px] text-violet-200/70 mt-0.5 truncate">
-                      {b.schedule.slot_number ? `Slot ${b.schedule.slot_number} · ` : ''}
-                      {b.schedule.title}
-                    </p>
-                    <div className="mt-3 flex gap-4 text-[10px] uppercase tracking-wider">
-                      {showingLive ? (
-                        <>
-                          <span className="text-cyan-200">
-                            <span className="font-bold text-lg tabular-nums">{b.in_progress_count}</span>{' '}
-                            writing
-                          </span>
-                          <span className="text-emerald-200">
-                            <span className="font-bold text-lg tabular-nums">{b.submitted_count}</span>{' '}
-                            done
-                          </span>
-                        </>
-                      ) : (
-                        <span className="text-emerald-200">
-                          <span className="font-bold text-lg tabular-nums">{b.submitted_count}</span>{' '}
-                          submitted
-                        </span>
-                      )}
-                    </div>
+      {board ? (
+        <>
+          <dl className="grid grid-cols-2 border-b border-[#e4ded1] bg-white md:grid-cols-4">
+            {stats.map(([label, value, note], i) => (
+              <div key={label} className={cn('min-w-0 px-5 py-4 sm:px-8', i % 2 === 1 && 'border-l border-[#e4ded1]', i > 1 && 'border-t border-[#e4ded1] md:border-t-0', i === 2 && 'md:border-l')}>
+                <dt className="text-[13px] text-[#667085]">{label}</dt>
+                <dd className="mt-1 text-[26px] leading-tight tabular-nums" style={SERIF}>{value}</dd>
+                {note ? <dd className="truncate text-xs text-[#7b8494]">{note}</dd> : null}
+              </div>
+            ))}
+          </dl>
+
+          <div className="space-y-6 px-4 py-6 sm:px-8">
+            {openLink ? (
+              <div className="flex flex-wrap items-center gap-3">
+                {showLinks ? (
+                  <Segmented<LinkFilter>
+                    label="Filter by link"
+                    value={linkFilter}
+                    onChange={setLinkFilter}
+                    options={[['all', 'Both links', inBranch.length], ['camera', 'With camera', withCamera], ['no-camera', 'Without camera', withoutCamera]]}
+                  />
+                ) : null}
+                {branches.length ? (
+                  <select aria-label="Filter by branch" value={branch} onChange={(e) => setBranch(e.target.value)} className="h-[34px] max-w-full rounded-[4px] border border-[#cfc8b8] bg-white px-2.5 text-[13px] text-[#3d4a5c]">
+                    <option value="all">All branches</option>
+                    {branches.map((b) => <option key={b} value={b}>{b}</option>)}
+                  </select>
+                ) : null}
+              </div>
+            ) : null}
+
+            {leaders.length ? (
+              <div>
+                <h3 className="mb-3 text-base font-normal text-[#10243f]" style={SERIF}>
+                  {submittedEntries.length ? 'Leading the standings' : 'Leading so far'}
+                </h3>
+                <div className="grid gap-px overflow-hidden rounded-[4px] border border-[#d6cfbf] bg-[#d6cfbf] lg:grid-cols-[1.15fr_1fr_1fr]">
+                  {([1, 2, 3] as const).map((place) => (
+                    <Leader key={place} place={place} entry={leaders[place - 1]} onOpen={openFullReport} />
+                  ))}
+                </div>
+              </div>
+            ) : null}
+
+            <div>
+              <div className="mb-3 flex flex-wrap items-center gap-3">
+                <Segmented<ViewFilter>
+                  label="Filter by status"
+                  value={view}
+                  onChange={setView}
+                  options={[['all', 'Everyone', entries.length], ['submitted', 'Submitted', submittedEntries.length], ['writing', 'Writing', writingEntries.length]]}
+                />
+                <div className="flex w-full gap-2 sm:ml-auto sm:w-auto">
+                  <input
+                    type="search"
+                    aria-label="Search leaderboard"
+                    placeholder="Search name or roll number"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    className="h-[34px] min-w-0 flex-1 rounded-[4px] border border-[#cfc8b8] bg-white px-3 text-[13px] text-[#10243f] placeholder:text-[#8a92a0] focus:border-[#10243f] focus:outline-none sm:w-56"
+                  />
+                  <button type="button" disabled={!visible.length} onClick={downloadCsv} className="h-[34px] shrink-0 rounded-[4px] border border-[#cfc8b8] bg-white px-3 text-[13px] text-[#10243f] hover:border-[#10243f] disabled:opacity-50">
+                    Download CSV
                   </button>
-                );
-              })}
-            </div>
-          ) : null}
-
-          {board ? (
-            <>
-              <p className="text-sm font-medium text-amber-100/90 mb-4 truncate">
-                {board.schedule.slot_number ? `Slot ${board.schedule.slot_number} · ` : ''}
-                Now showing: {board.test_title}
-                {board.schedule.ends_at
-                  ? ` · ${showingLive ? 'ends' : 'ended'} ${new Date(board.schedule.ends_at).toLocaleString()}`
-                  : ''}
-              </p>
-
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6 max-w-3xl">
-                <div className="rounded-xl border border-violet-300/30 bg-violet-500/15 px-3 py-3 text-center">
-                  <p className="text-2xl font-black text-violet-100 tabular-nums">{entries.length}</p>
-                  <p className="text-[10px] uppercase tracking-wider text-violet-200/70">On board</p>
-                </div>
-                <div className="rounded-xl border border-amber-400/40 bg-amber-500/15 px-3 py-3 text-center">
-                  <p className="text-2xl font-black text-amber-200 tabular-nums">
-                    {formatScorePercentLabel(highestScore)}
-                  </p>
-                  <p className="text-[10px] uppercase tracking-wider text-amber-100/70">Highest score</p>
-                  {topScorer ? (
-                    <p className="text-[10px] text-amber-100/80 font-mono mt-1 truncate">
-                      {topScorer.roll_number || topScorer.student_name}
-                    </p>
-                  ) : null}
-                </div>
-                <div className="rounded-xl border border-emerald-400/30 bg-emerald-500/15 px-3 py-3 text-center">
-                  <p className="text-2xl font-black text-emerald-200 tabular-nums">
-                    {board.submitted_count}
-                  </p>
-                  <p className="text-[10px] uppercase tracking-wider text-emerald-100/70">Submitted</p>
-                </div>
-                <div className="rounded-xl border border-cyan-400/30 bg-cyan-500/15 px-3 py-3 text-center">
-                  <p className="text-2xl font-black text-cyan-200 tabular-nums">
-                    {board.in_progress_count}
-                  </p>
-                  <p className="text-[10px] uppercase tracking-wider text-cyan-100/70">In progress</p>
                 </div>
               </div>
 
-              <div className="mb-6">
-                <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-amber-200/90 mb-3 text-center">
-                  {podiumLabel}
-                </p>
-                <div className="grid grid-cols-3 gap-2 sm:gap-4 max-w-xl mx-auto items-end">
-                  <PodiumCard entry={podium.second} place={2} />
-                  <PodiumCard entry={podium.first} place={1} />
-                  <PodiumCard entry={podium.third} place={3} />
-                </div>
-              </div>
-
-              {showingLive && writingNow.length > 0 ? (
-                <div className="mb-6 rounded-2xl border border-cyan-400/35 bg-cyan-500/10 p-4">
-                  <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-cyan-200/95 mb-3">
-                    Currently writing ({writingNow.length})
-                  </p>
-                  <ul className="space-y-2 max-h-[180px] overflow-y-auto">
-                    {writingNow.map((row) => (
-                      <li
-                        key={`${row.schedule_id}-${row.attempt_id}`}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-black/25 px-3 py-2 text-sm"
-                      >
-                        <div className="min-w-0">
-                          <p className="font-semibold text-white truncate">{row.student_name}</p>
-                          <p className="text-xs text-cyan-100/80 font-mono">{row.roll_number}</p>
-                        </div>
-                        <p className="text-xs font-bold text-amber-200/95 tabular-nums">
-                          {formatScorePercentLabel(row.score)}
-                        </p>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ) : null}
-
-              <div className="rounded-2xl border border-white/15 bg-black/25 overflow-hidden backdrop-blur-sm">
-                <div className="hidden sm:grid sm:grid-cols-[3rem_1fr_7rem_8rem_6rem_8rem] gap-2 px-4 py-3 bg-gradient-to-r from-amber-500/20 via-amber-400/10 to-transparent text-xs font-bold uppercase tracking-wider text-amber-100/95 border-b border-white/10">
-                  <span>#</span>
+              <div className="overflow-hidden rounded-[4px] border border-[#d6cfbf] bg-white">
+                <div className={cn('hidden gap-3 border-b border-[#10243f] bg-[#f3efe6] px-4 py-2.5 text-xs font-semibold text-[#4a5568] md:grid', cols)}>
+                  <span>Rank</span>
                   <span>Student</span>
-                  <span>Roll</span>
-                  <span className="text-right">Marks</span>
-                  <span className="text-right">Status</span>
-                  <span className="text-right">Time</span>
+                  {openLink ? <span>Branch</span> : null}
+                  {openLink ? <span>Link</span> : null}
+                  <span>Score</span>
+                  <span>Status</span>
+                  <span className="sr-only">Report</span>
                 </div>
-                {entries.length === 0 ? (
-                  <p className="px-4 py-12 text-center text-violet-200/70 text-sm">
-                    {showingLive
-                      ? 'Waiting for students to join the exam — live scores appear as they answer.'
-                      : 'No attempts recorded for this slot.'}
+                {visible.length === 0 ? (
+                  <p className="px-4 py-14 text-center text-sm text-[#667085]">
+                    {all.length === 0 ? 'No one has started yet. Students appear here as soon as they begin.' : 'No students match these filters.'}
                   </p>
                 ) : (
-                  <ul className="max-h-[min(380px,45vh)] overflow-y-auto divide-y divide-white/5">
-                    {entries.map((entry, idx) => {
-                      const isTop = idx < 3;
-                      const submitted = entry.submitted_at
-                        ? new Date(entry.submitted_at).toLocaleTimeString()
-                        : showingLive
-                          ? 'In exam'
-                          : '—';
-                      const canReport =
-                        Boolean(entry.submitted_at) &&
-                        !entry.attempt_id.startsWith('session-');
+                  <ol className="max-h-[560px] divide-y divide-[#eee9df] overflow-y-auto">
+                    {visible.map((entry) => {
+                      const done = Boolean(entry.submitted_at);
+                      const reportable = canReport(entry);
+                      const progress = openLink && !done
+                        ? [openLink.mcq_count ? `${entry.answered ?? 0}/${openLink.mcq_count} MCQs` : '', openLink.program_count ? `${entry.programs ?? 0}/${openLink.program_count} programs` : ''].filter(Boolean).join(' · ')
+                        : '';
                       return (
-                        <li
-                          key={entry.attempt_id}
-                          className={cn(
-                            'px-4 py-3 transition-colors',
-                            isTop && 'bg-amber-400/8',
-                            !entry.submitted_at && showingLive && 'bg-cyan-500/8',
-                            canReport && 'cursor-pointer hover:bg-white/5',
-                          )}
-                          onClick={() => canReport && openFullReport(entry)}
-                        >
-                          <div className="sm:grid sm:grid-cols-[3rem_1fr_7rem_8rem_6rem_8rem] sm:gap-2 sm:items-center">
-                            <span
-                              className={cn(
-                                'text-lg font-black tabular-nums',
-                                idx === 0 && 'text-amber-300',
-                                idx === 1 && 'text-slate-200',
-                                idx === 2 && 'text-amber-600/90',
-                                idx > 2 && 'text-violet-200/80',
-                              )}
-                            >
-                              #{entry.rank}
+                        <li key={entry.attempt_id} className={cn('grid grid-cols-[2rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-4 py-3 text-sm hover:bg-[#faf8f3]', cols)}>
+                          <span className={cn('text-base tabular-nums', entry.rank <= 3 && (done || !openLink) ? 'text-[#94701f]' : 'text-[#7b8494]')} style={SERIF}>{entry.rank}</span>
+                          <div className="min-w-0">
+                            <p className="font-semibold text-[#10243f] md:truncate">
+                              {entry.student_name}
+                              {entry.attempt_number === 2 ? <span className="ml-2 rounded-[3px] border border-[#c9a24d] px-1.5 py-px align-middle text-[11px] font-medium text-[#7d5d18]">2nd attempt</span> : null}
+                            </p>
+                            <p className="text-xs text-[#667085] md:truncate">
+                              <span className="font-mono">{entry.roll_number || '—'}</span>
+                              {openLink ? <span className="md:hidden"> · {[shortBranch(entry.branch), linkLabel(entry)].filter(Boolean).join(' · ')}</span> : null}
+                            </p>
+                          </div>
+                          {openLink ? <span className="hidden truncate text-[#3d4a5c] md:block" title={entry.branch}>{shortBranch(entry.branch) || '—'}</span> : null}
+                          {openLink ? (
+                            <span className="hidden items-center gap-2 text-[13px] text-[#3d4a5c] md:flex">
+                              <span aria-hidden className={cn('h-2 w-2 shrink-0 rounded-full', entry.camera_required === false ? 'border-[1.5px] border-[#7b8494]' : 'bg-[#2f5d8a]')} />
+                              {linkLabel(entry) || '—'}
                             </span>
-                            <div className="mt-1 sm:mt-0 min-w-0">
-                              <p className="font-semibold text-white truncate">{entry.student_name}</p>
-                              <p className="text-xs text-violet-200/70 font-mono sm:hidden">
-                                {entry.roll_number || '—'}
-                              </p>
+                          ) : null}
+                          <div className="text-right md:text-left">
+                            <p className="flex items-baseline justify-end gap-1.5 tabular-nums md:justify-between">
+                              <span className="font-semibold">
+                                {entry.total_marks ? <>{formatMarks(entry.earned_marks)}<span className="font-normal text-[#7b8494]"> / {formatMarks(entry.total_marks)}</span></> : percent(entry.score)}
+                              </span>
+                              {entry.total_marks ? <span className="hidden text-xs text-[#667085] md:inline">{percent(entry.score)}</span> : null}
+                            </p>
+                            <div className="mt-1.5 hidden h-[3px] bg-[#eee9df] md:block" aria-hidden>
+                              <div className={cn('h-full transition-[width] duration-500', done ? 'bg-[#10243f]' : 'bg-[#c9a24d]')} style={{ width: `${Math.min(100, Math.max(0, entry.score))}%` }} />
                             </div>
-                            <span className="hidden sm:block text-sm text-violet-100/90 font-mono truncate">
-                              {entry.roll_number || '—'}
-                            </span>
-                            <span
-                              className={cn(
-                                'text-xl font-black tabular-nums block mt-1 sm:mt-0 sm:text-right',
-                                entry.score >= 80
-                                  ? 'text-emerald-300'
-                                  : entry.score >= 40
-                                    ? 'text-amber-300'
-                                    : 'text-rose-300',
-                              )}
-                            >
-                              {entry.total_marks ? (
-                                <span className="block">
-                                  {formatMarks(entry.earned_marks)} / {formatMarks(entry.total_marks)}
-                                </span>
-                              ) : null}
-                              <span className="block text-sm font-bold">{formatScorePercentLabel(entry.score)}</span>
-                              {!entry.submitted_at && showingLive && entry.score > 0 ? (
-                                <span className="block text-[9px] font-semibold uppercase tracking-wider text-cyan-200/80">
-                                  Live
-                                </span>
-                              ) : null}
-                            </span>
-                            <span className="text-xs text-violet-200/80 block sm:text-right mt-0.5 sm:mt-0">
-                              {entry.submitted_at ? (
-                                canReport ? (
-                                  <Button
-                                    type="button"
-                                    size="sm"
-                                    variant="outline"
-                                    className="h-7 text-[10px] border-emerald-400/50 text-emerald-100 hover:bg-emerald-500/20"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      openFullReport(entry);
-                                    }}
-                                  >
-                                    Full report
-                                  </Button>
-                                ) : (
-                                  'Submitted'
-                                )
-                              ) : (
-                                'In exam'
-                              )}
-                            </span>
-                            <span className="text-xs text-violet-200/70 tabular-nums block sm:text-right mt-0.5 sm:mt-0">
-                              {submitted}
-                            </span>
+                            {progress ? <p className="mt-1 hidden text-[11px] text-[#7b8494] md:block">{progress}</p> : null}
+                          </div>
+                          <div className="col-start-2 text-xs md:col-start-auto">
+                            <p className={cn('font-semibold', !done ? 'text-[#94701f]' : entry.grading_pending ? 'text-[#667085]' : 'text-[#2c6a4f]')}>
+                              {!done ? 'Writing' : entry.grading_pending ? 'Grading' : 'Submitted'}
+                            </p>
+                            <p className="tabular-nums text-[#7b8494]">
+                              {entry.submitted_at ? clock(entry.submitted_at) : entry.started_at ? `since ${clock(entry.started_at)}` : ''}
+                            </p>
+                          </div>
+                          <div className="text-right">
+                            {reportable ? (
+                              <button type="button" onClick={() => openFullReport(entry)} aria-label={`Full report for ${entry.student_name}`} className="text-[13px] font-semibold text-[#1f4a7a] underline decoration-[#1f4a7a]/30 underline-offset-4 hover:decoration-[#1f4a7a]">
+                                Report
+                              </button>
+                            ) : null}
                           </div>
                         </li>
                       );
                     })}
-                  </ul>
+                  </ol>
                 )}
               </div>
-            </>
-          ) : null}
-
-          {refreshedAt ? (
-            <p className="text-[10px] text-violet-300/55 mt-4 text-right tabular-nums">
-              Last update {new Date(refreshedAt).toLocaleTimeString()}
-            </p>
-          ) : null}
-        </div>
-      </div>
+              {openLink && writingEntries.length ? (
+                <p className="mt-2 text-xs text-[#7b8494]">Scores for students still writing count MCQs only. Programs are graded after submission.</p>
+              ) : null}
+            </div>
+          </div>
+        </>
+      ) : null}
     </section>
 
-    <ElevateXLiveResultsPanel
-      className="mb-8"
-      sessionStartsAt={sessionStartsAt}
-    />
+    {openLink && !showLegacy ? (
+      <p className="-mt-5 mb-8 text-right">
+        <button type="button" onClick={() => setShowLegacy(true)} className="text-xs text-[#667085] underline underline-offset-4">
+          Show ElevateX session controls
+        </button>
+      </p>
+    ) : (
+      <ElevateXLiveResultsPanel
+        className="mb-8"
+        sessionStartsAt={sessionStartsAt}
+      />
+    )}
 
     <ElevateXScorecardReportModal
       open={scorecardModal.isOpen}

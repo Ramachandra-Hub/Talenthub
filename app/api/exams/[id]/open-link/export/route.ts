@@ -7,6 +7,7 @@ import {
   resolveOpenLinkPassword,
 } from '@/lib/exams/open-exam-link';
 import { parseElevateXScorecardFromAnswers } from '@/lib/placement/scorecard-payload';
+import { enqueueOpenLinkGrading } from '@/lib/elevatex/open-link-grading-queue';
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -17,9 +18,10 @@ export async function GET(request: NextRequest, context: Params) {
   const { id } = await context.params;
   const exam = await prisma.exam.findUnique({
     where: { id },
-    select: { title: true, openLinkEnabled: true, openLinkPassword: true, facultyExamRequestId: true },
+    select: { title: true, openLinkEnabled: true, openLinkToken: true, openLinkPassword: true, facultyExamRequestId: true },
   });
-  if (!exam?.openLinkEnabled) {
+  // Results stay downloadable after the exam is ended.
+  if (!exam || (!exam.openLinkEnabled && !exam.openLinkToken)) {
     return NextResponse.json({ error: 'Open link is not enabled for this exam.' }, { status: 404 });
   }
 
@@ -40,7 +42,7 @@ export async function GET(request: NextRequest, context: Params) {
   const attempts = schedule && userIds.length
     ? await prisma.testAttempt.findMany({
         where: { scheduleId: schedule.id, userId: { in: userIds }, completedAt: { not: null } },
-        select: { userId: true, answers: true, score: true, percentageScore: true, totalScore: true, completedAt: true },
+        select: { id: true, userId: true, answers: true, score: true, percentageScore: true, totalScore: true, completedAt: true },
       })
     : [];
   const attemptByUser = new Map(attempts.map((attempt) => [attempt.userId, attempt]));
@@ -51,8 +53,10 @@ export async function GET(request: NextRequest, context: Params) {
       const user = row.userId ? userById.get(row.userId) : undefined;
       const attempt = row.userId ? attemptByUser.get(row.userId) : undefined;
       const scorecard = attempt ? parseElevateXScorecardFromAnswers(attempt.answers) : null;
+      if (attempt && scorecard?.gradingPending) enqueueOpenLinkGrading(attempt.id);
       return {
         ...row,
+        gradingPending: Boolean(scorecard?.gradingPending),
         fullName: row.fullName || scorecard?.candidate.fullName || user?.fullName || null,
         email: row.email || scorecard?.candidate.email || null,
         rollNumber: scorecard?.candidate.hallTicket || row.rollNumber,

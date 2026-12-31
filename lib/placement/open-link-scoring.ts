@@ -4,6 +4,7 @@ import type { ProgrammingProblem } from '@/lib/coding/sample-problems';
 import {
   buildCodingDeepAnalysis,
   computeCodingRubric,
+  emptyCodingRubricReport,
   type CodingRubricReport,
 } from '@/lib/exam-v2/coding-rubric';
 import {
@@ -13,6 +14,7 @@ import {
   OPEN_LINK_TOTAL_MARKS,
   openLinkProblemMarks,
 } from '@/lib/placement/open-link-paper';
+import { customSectionName, type CustomPaperMeta } from '@/lib/exams/custom-open-paper';
 import type {
   PlacementCandidate,
   PlacementCodingSubmission,
@@ -37,7 +39,8 @@ export function isOpenLinkSession(session: PlacementSession): boolean {
   return Boolean(session.candidate.openLinkPaper || session.fixedMcqs?.length);
 }
 
-export function scoreOpenLinkMcqs(questions: Question[], answers: PlacementMcqAnswerMap) {
+export function scoreOpenLinkMcqs(questions: Question[], answers: PlacementMcqAnswerMap, custom?: CustomPaperMeta) {
+  const perQuestion = custom?.mcqMarks ?? OPEN_LINK_MCQ_MARKS;
   let correct = 0;
   let wrong = 0;
   let skipped = 0;
@@ -50,8 +53,8 @@ export function scoreOpenLinkMcqs(questions: Question[], answers: PlacementMcqAn
     if (answersMatchMcq(ua, q.correct_answer)) correct += 1;
     else wrong += 1;
   }
-  const earned = roundTo(correct * OPEN_LINK_MCQ_MARKS, 2);
-  const marks = questions.length * OPEN_LINK_MCQ_MARKS || OPEN_LINK_SECTION_A_MARKS;
+  const earned = roundTo(correct * perQuestion, 2);
+  const marks = custom ? questions.length * perQuestion : questions.length * perQuestion || OPEN_LINK_SECTION_A_MARKS;
   return {
     correct,
     wrong,
@@ -74,7 +77,10 @@ export function scoreOpenLinkCoding(
   problems: ProgrammingProblem[],
   submissions: Record<string, PlacementCodingSubmission>,
   gradeMeta: Record<string, OpenLinkCodingGradeMeta> = {},
+  custom?: CustomPaperMeta,
+  pending = false,
 ) {
+  const byTests = custom?.codingScoring === 'tests';
   const problemResults: NonNullable<PlacementScorecard['problemResults']> = [];
   const rubricRows: Array<{ questionId: string; title: string; rubric: CodingRubricReport }> = [];
   let earned = 0;
@@ -87,7 +93,8 @@ export function scoreOpenLinkCoding(
     const sourceCode = row?.sourceCode?.trim() ?? '';
     const meta = gradeMeta[problem.id];
     const full = Boolean(sourceCode && totalTests > 0 && passedTests === totalTests);
-    const rubric = computeCodingRubric({
+    // No code, or code not yet run, has nothing to evaluate.
+    const rubric = !sourceCode || pending ? emptyCodingRubricReport() : computeCodingRubric({
       passed: passedTests,
       total: Math.max(totalTests, 1),
       compileOk: meta?.compileOk ?? Boolean(sourceCode && passedTests > 0),
@@ -96,10 +103,11 @@ export function scoreOpenLinkCoding(
       hadRuntimeError: meta?.hadRuntimeError ?? Boolean(sourceCode && passedTests < totalTests),
       maxRuntimeMs: meta?.maxRuntimeMs,
     });
-    const problemEarned = sourceCode ? roundTo((rubric.totalEarned / 100) * marks, 2) : 0;
+    const share = byTests ? (totalTests > 0 ? passedTests / totalTests : 0) : rubric.totalEarned / 100;
+    const problemEarned = sourceCode && !pending ? roundTo(share * marks, 2) : 0;
     if (full) solved += 1;
     earned += problemEarned;
-    rubricRows.push({ questionId: problem.id, title: problem.title, rubric });
+    if (!byTests && sourceCode && !pending) rubricRows.push({ questionId: problem.id, title: problem.title, rubric });
     problemResults.push({
       position: index + 1,
       title: problem.title,
@@ -108,13 +116,15 @@ export function scoreOpenLinkCoding(
       percent: marks > 0 ? roundTo((problemEarned / marks) * 100, 2) : 0,
       passedTests,
       totalTests,
-      status: !sourceCode ? 'skipped' : full ? 'passed' : 'incomplete',
-      language: row?.language ?? null,
+      status: !sourceCode ? 'skipped' : pending ? 'grading pending' : full ? 'passed' : 'incomplete',
+      language: sourceCode ? row?.language ?? null : null,
+      ...(problem.statement ? { statement: problem.statement } : {}),
       sourceCode: sourceCode || null,
-      rubric,
+      rubric: byTests ? null : rubric,
     });
   });
-  const marks = problems.reduce((sum, problem) => sum + openLinkProblemMarks(problem), 0) || OPEN_LINK_SECTION_B_MARKS;
+  const sum = problems.reduce((total, problem) => total + openLinkProblemMarks(problem), 0);
+  const marks = custom ? sum : sum || OPEN_LINK_SECTION_B_MARKS;
   return {
     earned: roundTo(earned, 2),
     marks,
@@ -135,10 +145,15 @@ export function buildOpenLinkScorecard(input: {
   gradeMeta?: Record<string, OpenLinkCodingGradeMeta>;
   startedAt: string;
   completedAt?: string;
+  custom?: CustomPaperMeta;
+  /** Code is saved but its test cases have not run yet. */
+  gradingPending?: boolean;
 }): PlacementScorecard {
   const completedAt = input.completedAt ?? new Date().toISOString();
-  const mcq = scoreOpenLinkMcqs(input.questions, input.answers);
-  const coding = scoreOpenLinkCoding(input.problems, input.submissions, input.gradeMeta);
+  const custom = input.custom;
+  const perQuestion = custom?.mcqMarks ?? OPEN_LINK_MCQ_MARKS;
+  const mcq = scoreOpenLinkMcqs(input.questions, input.answers, custom);
+  const coding = scoreOpenLinkCoding(input.problems, input.submissions, input.gradeMeta, custom, input.gradingPending);
   const mcqReviews = input.questions.map((question, index) => {
     const letters = ['A', 'B', 'C', 'D'] as const;
     const options = (question.options ?? []).map(String);
@@ -155,15 +170,15 @@ export function buildOpenLinkScorecard(input: {
       studentAnswerText: studentIdx >= 0 ? options[studentIdx] ?? null : null,
       correctAnswer,
       correctAnswerText: correctIdx >= 0 ? options[correctIdx] ?? null : null,
-      earned: correct ? OPEN_LINK_MCQ_MARKS : 0,
-      marks: OPEN_LINK_MCQ_MARKS,
+      earned: correct ? perQuestion : 0,
+      marks: perQuestion,
     };
   });
   const earnedMarks = roundTo(mcq.earned + coding.earned, 2);
   const totalMarks = mcq.marks + coding.marks || OPEN_LINK_TOTAL_MARKS;
   const percentage = totalMarks > 0 ? roundTo((earnedMarks / totalMarks) * 100, 2) : 0;
   const technicalRating = percentage;
-  return {
+  const card: PlacementScorecard = {
     candidate: { ...input.candidate, openLinkPaper: true, examTotalMarks: totalMarks },
     startedAt: input.startedAt,
     completedAt,
@@ -209,6 +224,18 @@ export function buildOpenLinkScorecard(input: {
     strengths: [],
     weaknesses: [],
     recommendations: [],
+    ...(input.gradingPending ? { gradingPending: true } : {}),
+  };
+  if (!custom) return card;
+  return {
+    ...card,
+    candidate: { ...card.candidate, customPaper: custom },
+    sections: card.sections
+      .filter((section) => (section.total ?? 0) > 0)
+      .map((section) => ({
+        ...section,
+        name: customSectionName(section.sectionId === 'technical' ? 'mcq' : 'coding', custom),
+      })),
   };
 }
 
@@ -233,5 +260,6 @@ export function scoreOpenLinkSession(session: PlacementSession, generatedAt?: st
     submissions,
     startedAt: session.candidate.startedAt,
     completedAt: generatedAt,
+    custom: session.candidate.customPaper,
   });
 }

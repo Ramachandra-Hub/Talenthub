@@ -12,6 +12,7 @@ import { guestRollForEmail, validateOpenLinkGuest } from '@/lib/exams/open-link-
 import { elevateXRequiresStudentRoster } from '@/lib/exam-builder/create-exam-request';
 import { localDateTimeValue } from '@/lib/datetime-local';
 import { normalizeOpenLinkWindow } from '@/lib/exams/open-link-window';
+import { cameraRequiredForOpenToken, openJoinPath } from '@/lib/exams/open-exam-link';
 import { withGeneratedInsertId } from '@/lib/db/insert-id';
 import type { PlacementCandidate } from '@/lib/placement/types';
 
@@ -104,7 +105,7 @@ describe('open-link ElevateX paper', () => {
     expect(card.mcqReviews).toHaveLength(25);
     expect(card.mcqReviews?.[0]?.studentAnswer).toBeTruthy();
     expect(card.problemResults?.[1]?.sourceCode).toBe('print(1)');
-    expect(card.codingAnalysis?.perQuestion).toHaveLength(8);
+    expect(card.codingAnalysis?.perQuestion).toHaveLength(1);
   });
 
   it('fills a blank report percentage from earned and total marks', () => {
@@ -177,6 +178,13 @@ describe('open-link ElevateX paper', () => {
     expect(page).toContain('Thank you.');
     expect(page).not.toContain('ElevateXScorecardView');
     expect(page).not.toContain('Your examination report');
+  });
+
+  it('waives the camera only for the separate no-camera token', () => {
+    expect(openJoinPath('camera-token')).toBe('/join/camera-token');
+    expect(cameraRequiredForOpenToken('no-camera-token', 'camera-token')).toBe(true);
+    expect(cameraRequiredForOpenToken('no-camera-token', 'no-camera-token')).toBe(false);
+    expect(cameraRequiredForOpenToken(null, 'camera-token')).toBe(true);
   });
 
   it('keeps an open-link window that already covers the paper', () => {

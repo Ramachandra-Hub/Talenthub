@@ -94,8 +94,9 @@ export async function POST(request: NextRequest) {
         scheduleId: published.scheduleId,
         examId: published.examId,
         openLinkPath: published.openLinkPath,
+        openLinkNoCameraPath: published.openLinkNoCameraPath,
         message: published.openLinkPath
-          ? 'Open link published. Share it with students. They enter name, branch, year, and email, then start the paper.'
+          ? 'Open link published. Share the camera link with students who can use a camera, and the no-camera link only with students who cannot.'
           : 'Open link exam was saved, but the join link was not created.',
         warnings: published.warnings,
       });

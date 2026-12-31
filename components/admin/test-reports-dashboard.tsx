@@ -17,6 +17,7 @@ import {
   type ReportScheduleOption,
 } from '@/lib/admin/report-schedule-options';
 import { ElevateXScorecardReportModal } from '@/components/admin/elevatex-scorecard-report-modal';
+import { OpenLinkReportsPanel } from '@/components/admin/open-link-reports-panel';
 import { useElevateXScorecardModal } from '@/hooks/use-elevatex-scorecard-modal';
 import {
   ADMIN_EXAM_TYPES,
@@ -69,6 +70,7 @@ export function TestReportsDashboard() {
     : parseAdminExamType(searchParams.get('type') ?? searchParams.get('examType'));
 
   const [examType, setExamType] = useState<AdminExamType>(initialType);
+  const [openLinkTab, setOpenLinkTab] = useState(() => searchParams.get('type') === 'open-link');
   const [selectedTestId, setSelectedTestId] = useState('all');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
@@ -146,12 +148,13 @@ export function TestReportsDashboard() {
   }, [searchParams]);
 
   useEffect(() => {
+    if (openLinkTab) return;
     void load(examType, selectedTestId, {
       startDate: reportStartDate || undefined,
       endDate: reportEndDate || reportStartDate || undefined,
       scheduleId: selectedScheduleId,
     });
-  }, [examType, selectedTestId, reportStartDate, reportEndDate, selectedScheduleId, load]);
+  }, [openLinkTab, examType, selectedTestId, reportStartDate, reportEndDate, selectedScheduleId, load]);
 
   const hasDateFilter = Boolean(reportStartDate);
   const isDateRange =
@@ -202,6 +205,7 @@ export function TestReportsDashboard() {
   }, [payload, selectedScheduleOption, dateRangeLabel]);
 
   const setExamTypeAndUrl = (type: AdminExamType) => {
+    setOpenLinkTab(false);
     setExamType(type);
     setSelectedTestId('all');
     setSelectedScheduleId('all');
@@ -561,6 +565,48 @@ export function TestReportsDashboard() {
 
   const openCard = (key: TestReportsCardKey) => setDetailCard(key);
 
+  const tabClass = (active: boolean) =>
+    cn(
+      'shrink-0 rounded-xl px-4 py-2.5 text-sm font-semibold border transition',
+      active
+        ? 'bg-[#0c2340] text-white border-[#0c2340] shadow-md'
+        : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300',
+    );
+  const tabs = (
+    <div className="flex gap-2 overflow-x-auto pb-2 mb-6 scrollbar-thin">
+      {ADMIN_EXAM_TYPES.flatMap((type) => [
+        <button key={type} type="button" onClick={() => setExamTypeAndUrl(type)} className={tabClass(!openLinkTab && examType === type)}>
+          {ADMIN_EXAM_TYPE_META[type].label}
+        </button>,
+        ...(type === 'all'
+          ? [
+              <button
+                key="open-link"
+                type="button"
+                onClick={() => {
+                  setOpenLinkTab(true);
+                  router.replace('/admin/reports?type=open-link', { scroll: false });
+                }}
+                className={tabClass(openLinkTab)}
+              >
+                Open link
+              </button>,
+            ]
+          : []),
+      ])}
+    </div>
+  );
+
+  if (openLinkTab) {
+    return (
+      <>
+        <AdminPageHeader title="Exam reports" description="Results of exams written through an open link, grouped by date." />
+        {tabs}
+        <OpenLinkReportsPanel />
+      </>
+    );
+  }
+
   return (
     <>
       <AdminCardDashboardModal
@@ -656,27 +702,7 @@ export function TestReportsDashboard() {
         </Card>
       ) : null}
 
-      <div className="flex gap-2 overflow-x-auto pb-2 mb-6 scrollbar-thin">
-        {ADMIN_EXAM_TYPES.map((type) => {
-          const active = examType === type;
-          const label = ADMIN_EXAM_TYPE_META[type].label;
-          return (
-            <button
-              key={type}
-              type="button"
-              onClick={() => setExamTypeAndUrl(type)}
-              className={cn(
-                'shrink-0 rounded-xl px-4 py-2.5 text-sm font-semibold border transition',
-                active
-                  ? 'bg-[#0c2340] text-white border-[#0c2340] shadow-md'
-                  : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300',
-              )}
-            >
-              {label}
-            </button>
-          );
-        })}
-      </div>
+      {tabs}
 
       <Card className="p-4 mb-6 border-slate-200 bg-slate-50/80">
         <p className="text-sm font-semibold text-[#0c2340]">{meta.label}</p>

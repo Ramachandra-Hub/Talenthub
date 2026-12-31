@@ -13,6 +13,8 @@ import {
   mergeSessionSubmittedIntoLiveBoards,
   sortLiveBoardEntries,
 } from '@/lib/admin/live-dashboard-prisma';
+import { openLinkLiveBoard } from '@/lib/admin/open-link-live-board';
+import type { LiveExamBoard, LiveWritingEntry } from '@/lib/admin/live-dashboard-data';
 import { loadAdminStudentsPrisma } from '@/lib/admin/attempts-rollup-prisma';
 import { liveSessionSinceWithGrace } from '@/lib/admin/live-exam-session';
 import {
@@ -29,7 +31,37 @@ export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const scheduleId = searchParams.get('scheduleId')?.trim() ?? '';
 
-  const liveSchedules = await listLiveExamSchedulesPrisma();
+  const allSchedules = await listLiveExamSchedulesPrisma();
+  const openBoards = (
+    await Promise.all(
+      allSchedules.map((s) =>
+        openLinkLiveBoard(s).catch((err) => {
+          console.error('[live-dashboard] open-link board:', err instanceof Error ? err.message : err);
+          return null;
+        }),
+      ),
+    )
+  ).filter((b): b is LiveExamBoard => Boolean(b));
+  const openWriting: LiveWritingEntry[] = openBoards.flatMap((b) =>
+    b.entries
+      .filter((e) => !e.submitted_at)
+      .map((e) => ({ ...e, schedule_id: b.schedule.id, schedule_title: b.schedule.title, test_title: b.test_title })),
+  );
+  const openUsers = new Set(openBoards.flatMap((b) => b.entries.map((e) => e.user_id)));
+  if (openBoards.length && openBoards.length === allSchedules.length) {
+    return NextResponse.json({
+      live: true,
+      schedules: allSchedules,
+      boards: openBoards,
+      ended_schedules: [],
+      ended_boards: [],
+      ended_reports: [],
+      board: openBoards.find((b) => b.schedule.id === scheduleId) ?? openBoards[0],
+      writing_now: openWriting,
+      refreshed_at: new Date().toISOString(),
+    });
+  }
+  const liveSchedules = allSchedules.filter((s) => !openBoards.some((b) => b.schedule.id === s.id));
   const elevatexSchedule = liveSchedules.find((s) => isElevateXSchedule(s)) ?? null;
   const sessionSince = elevatexSchedule
     ? liveSessionSinceWithGrace(elevatexSchedule)
@@ -131,14 +163,14 @@ export async function GET(request: Request) {
     (schedule ? await buildLiveExamBoardPrisma(schedule) : null);
 
   return NextResponse.json({
-    live: liveSchedules.length > 0,
-    schedules: liveSchedules,
-    boards,
+    live: allSchedules.length > 0,
+    schedules: allSchedules,
+    boards: [...openBoards, ...boards],
     ended_schedules: [],
     ended_boards: [],
     ended_reports: [],
     board,
-    writing_now: writingFiltered,
+    writing_now: [...openWriting, ...writingFiltered.filter((r) => !openUsers.has(r.user_id))],
     refreshed_at: new Date().toISOString(),
   });
 }

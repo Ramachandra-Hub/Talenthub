@@ -109,6 +109,7 @@ model Exam {
   publishedTestId      String?  @map("published_test_id")
   openLinkEnabled      Boolean  @default(false) @map("open_link_enabled")
   openLinkToken        String?  @unique @map("open_link_token")
+  openLinkNoCameraToken String? @unique @map("open_link_no_camera_token")
   openLinkPassword     String?  @map("open_link_password")
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
@@ -144,6 +145,7 @@ model ExamOpenLinkEntry {
   email      String?
   branch     String
   year       String
+  cameraRequired Boolean @default(true) @map("camera_required")
   userId     String?  @map("user_id") @db.Uuid
   createdAt  DateTime @default(now()) @map("created_at")
 

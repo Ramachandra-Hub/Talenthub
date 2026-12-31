@@ -6,6 +6,12 @@ import { formatMarks, formatScorePercentLabel } from '@/lib/format-score';
 import { cn } from '@/lib/utils';
 import type { PlacementScorecard } from '@/lib/placement/types';
 import { CODING_RUBRIC_PARAMETERS } from '@/lib/exam-v2/coding-rubric';
+import {
+  openLinkMissingCodeLabel,
+  openLinkReportNotes,
+  openLinkStudentAnswerLabel,
+  tidyOpenLinkScorecard,
+} from '@/lib/placement/open-link-report';
 
 function formatHms(totalSec: number): string {
   const safe = Math.max(0, Math.floor(totalSec));
@@ -18,7 +24,7 @@ function formatHms(totalSec: number): string {
 }
 
 export function OpenLinkReportView({
-  scorecard,
+  scorecard: stored,
   compact,
   className,
 }: {
@@ -26,8 +32,17 @@ export function OpenLinkReportView({
   compact?: boolean;
   className?: string;
 }) {
+  const scorecard = tidyOpenLinkScorecard(stored);
+  const notes = openLinkReportNotes(scorecard);
+  const keptTotal = scorecard.openLinkMeta?.keptPercentage != null;
+  const mcqMissing = Boolean(scorecard.openLinkMeta?.mcqAnswersMissing);
+  const attempted = (scorecard.problemResults ?? []).filter((p) => p.sourceCode?.trim()).length;
   const mcqSection = scorecard.sections.find((section) => section.sectionId === 'technical');
   const codingSection = scorecard.sections.find((section) => section.sectionId === 'programming');
+  const byTests = scorecard.candidate.customPaper?.codingScoring === 'tests';
+  const sectionMarks = keptTotal ? 'Not recorded' : scorecard.sections
+    .map((s, i) => `${String.fromCharCode(65 + i)} ${formatMarks(s.earned)}/${formatMarks(s.marks)}`)
+    .join(' · ');
 
   return (
     <div className={cn('space-y-6', className)}>
@@ -50,11 +65,22 @@ export function OpenLinkReportView({
           <SummaryTile label="Percentage" value={formatScorePercentLabel(scorecard.percentage)} />
           <SummaryTile
             label="Section marks"
-            value={`A ${formatMarks(mcqSection?.earned ?? 0)}/${formatMarks(mcqSection?.marks ?? 0)} · B ${formatMarks(codingSection?.earned ?? 0)}/${formatMarks(codingSection?.marks ?? 0)}`}
+            value={sectionMarks || '—'}
           />
         </div>
+        {scorecard.gradingPending ? (
+          <p role="status" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+            The programs are saved and still being graded. Reopen this report in a minute to see the final marks.
+          </p>
+        ) : null}
+        {notes.map((note) => (
+          <p key={note} className="mt-3 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-950">
+            {note}
+          </p>
+        ))}
       </Card>
 
+      {mcqSection || scorecard.mcqReviews?.length ? (
       <Card className={cn('border-slate-200 shadow-sm', compact ? 'p-4' : 'p-6')}>
         <h3 className="text-lg font-bold text-slate-900">Section A · Question-wise MCQ report</h3>
         <p className="mt-1 text-sm text-slate-600">Each question shows the answer written by the student and the correct answer.</p>
@@ -66,7 +92,7 @@ export function OpenLinkReportView({
                   Q{row.position}. {row.question}
                 </p>
                 <p className="text-sm font-semibold tabular-nums text-slate-800">
-                  {formatMarks(row.earned)} / {formatMarks(row.marks)}
+                  {mcqMissing ? '—' : formatMarks(row.earned)} / {formatMarks(row.marks)}
                 </p>
               </div>
               <ul className="mt-2 space-y-1 text-sm text-slate-700">
@@ -90,22 +116,31 @@ export function OpenLinkReportView({
                 })}
               </ul>
               <p className="mt-2 text-sm text-slate-700">
-                Student answer: {row.studentAnswer ? `${row.studentAnswer}${row.studentAnswerText ? ` · ${row.studentAnswerText}` : ''}` : 'Not answered'}
+                Student answer: {row.studentAnswer ? `${row.studentAnswer}${row.studentAnswerText ? ` · ${row.studentAnswerText}` : ''}` : openLinkStudentAnswerLabel(scorecard)}
+              </p>
+              <p className="mt-1 text-sm text-emerald-800">
+                Correct answer: {row.correctAnswer}{row.correctAnswerText ? ` · ${row.correctAnswerText}` : ''}
               </p>
             </div>
           ))}
         </div>
       </Card>
+      ) : null}
 
+      {codingSection || scorecard.problemResults?.length ? (
       <Card className={cn('border-slate-200 shadow-sm', compact ? 'p-4' : 'p-6')}>
-        <h3 className="text-lg font-bold text-slate-900">Section B · Coding evaluation</h3>
+        <h3 className="text-lg font-bold text-slate-900">Section {mcqSection ? 'B' : 'A'} · Coding evaluation</h3>
         <p className="mt-1 text-sm text-slate-600">
-          Each program is scored with the same nine coding parameters, then scaled to that program’s marks.
+          {byTests
+            ? 'Each program earns marks in proportion to the test cases it passed.'
+            : 'Each program is scored with the same nine coding parameters, then scaled to that program’s marks.'}
         </p>
         {scorecard.codingAnalysis ? (
           <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-4">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <p className="text-sm font-semibold text-slate-900">Overall coding parameters</p>
+              <p className="text-sm font-semibold text-slate-900">
+                Overall coding parameters <span className="font-normal text-slate-600">(average of {attempted} attempted program{attempted === 1 ? '' : 's'})</span>
+              </p>
               <p className="text-sm font-bold tabular-nums text-[#0c2340]">
                 {scorecard.codingAnalysis.aggregate.totalEarned} / {scorecard.codingAnalysis.aggregate.totalMax}
               </p>
@@ -134,18 +169,30 @@ export function OpenLinkReportView({
                   {formatMarks(problem.earned)} / {formatMarks(problem.marks)}
                 </p>
               </div>
+              {problem.statement ? (
+                <details className="mt-2 text-sm text-slate-700">
+                  <summary className="cursor-pointer font-medium text-[#1e3a5f]">Question</summary>
+                  <p className="mt-1 whitespace-pre-wrap">{problem.statement}</p>
+                </details>
+              ) : null}
+              <p className="mt-3 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                Student&apos;s code{problem.recovered ? ' · recovered from run history' : ''}
+              </p>
+              <pre className="mt-1 max-h-96 overflow-auto rounded-md bg-slate-950 p-3 text-xs text-slate-100 whitespace-pre-wrap">
+                {problem.sourceCode?.trim() ? problem.sourceCode : openLinkMissingCodeLabel(scorecard)}
+              </pre>
+              {byTests || !problem.sourceCode?.trim() || scorecard.gradingPending ? null : (
               <div className="mt-3 space-y-2">
                 {(problem.rubric?.parameters ?? CODING_RUBRIC_PARAMETERS.map((param) => ({ ...param, earned: 0 }))).map((param) => (
                   <ParameterRow key={param.id} label={param.label} earned={param.earned} max={param.maxPoints} />
                 ))}
               </div>
-              <pre className="mt-3 max-h-64 overflow-auto rounded-md bg-slate-950 p-3 text-xs text-slate-100 whitespace-pre-wrap">
-                {problem.sourceCode?.trim() ? problem.sourceCode : 'No program submitted.'}
-              </pre>
+              )}
             </div>
           ))}
         </div>
       </Card>
+      ) : null}
     </div>
   );
 }

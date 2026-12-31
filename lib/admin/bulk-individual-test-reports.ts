@@ -6,7 +6,7 @@ import { fetchElevateXScorecardForAdmin } from '@/lib/admin/fetch-elevatex-score
 import type { TestReportRow } from '@/lib/admin/test-reports-data';
 import { buildElevateXScorecardPdfBlob } from '@/lib/placement/elevatex-scorecard-pdf';
 import { buildOpenLinkReportPdfBlob } from '@/lib/placement/open-link-report-pdf';
-import { isOpenLinkScorecard } from '@/lib/placement/open-link-report';
+import { isOpenLinkScorecard, openLinkMissingCodeLabel, openLinkReportNotes, openLinkStudentAnswerLabel } from '@/lib/placement/open-link-report';
 import type { PlacementScorecard } from '@/lib/placement/types';
 import { codingRubricCsvHeaders, codingRubricCsvValues } from '@/lib/exam-v2/coding-rubric';
 
@@ -164,6 +164,7 @@ function buildOpenLinkReportCsv(scorecard: PlacementScorecard, row: TestReportRo
     `Year,${escapeCsv(scorecard.candidate.year || row.academic_year || '')}`,
     `Marks,${scorecard.earnedMarks} / ${scorecard.totalMarks}`,
     `Percentage,${formatScorePercent(scorecard.percentage)}`,
+    ...openLinkReportNotes(scorecard).map((note) => `Note,${escapeCsv(note)}`),
     '',
     'Section A · Question-wise MCQ report',
     ['#', 'Question', 'Student answer', 'Correct answer', 'Marks'].join(','),
@@ -171,9 +172,9 @@ function buildOpenLinkReportCsv(scorecard: PlacementScorecard, row: TestReportRo
       [
         item.position,
         escapeCsv(item.question),
-        escapeCsv(item.studentAnswer ? `${item.studentAnswer}${item.studentAnswerText ? ` · ${item.studentAnswerText}` : ''}` : 'Not answered'),
+        escapeCsv(item.studentAnswer ? `${item.studentAnswer}${item.studentAnswerText ? ` · ${item.studentAnswerText}` : ''}` : openLinkStudentAnswerLabel(scorecard)),
         escapeCsv(`${item.correctAnswer}${item.correctAnswerText ? ` · ${item.correctAnswerText}` : ''}`),
-        `${item.earned} / ${item.marks}`,
+        `${scorecard.openLinkMeta?.mcqAnswersMissing ? '-' : item.earned} / ${item.marks}`,
       ].join(','),
     ),
     '',
@@ -183,11 +184,12 @@ function buildOpenLinkReportCsv(scorecard: PlacementScorecard, row: TestReportRo
     lines.push(
       `P${problem.position},${escapeCsv(problem.title)},${escapeCsv(problem.language || '')},${problem.passedTests}/${problem.totalTests || ''},${problem.earned} / ${problem.marks}`,
     );
-    lines.push(['Parameter', 'Earned', 'Max'].join(','));
-    for (const param of problem.rubric?.parameters ?? []) {
+    const params = problem.sourceCode?.trim() ? problem.rubric?.parameters ?? [] : [];
+    if (params.length) lines.push(['Parameter', 'Earned', 'Max'].join(','));
+    for (const param of params) {
       lines.push([escapeCsv(param.label), String(param.earned), String(param.maxPoints)].join(','));
     }
-    lines.push(`Answer written by the student,${escapeCsv(problem.sourceCode || 'No program submitted.')}`);
+    lines.push(`Answer written by the student,${escapeCsv(problem.sourceCode || openLinkMissingCodeLabel(scorecard))}`);
     lines.push('');
   }
   return lines.join('\n');

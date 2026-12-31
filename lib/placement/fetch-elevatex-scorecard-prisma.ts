@@ -12,6 +12,7 @@ import { buildExamScorecard, encodeExamScorecardAnswers } from '@/lib/exams/exam
 import { getDsaHardOpenScorecardByAttemptId } from '@/lib/exams/dsa-hard-open';
 import { rollNumberFromUser } from '@/lib/admin/roll-number';
 import type { PlacementScorecard } from '@/lib/placement/types';
+import { tidyOpenLinkScorecard } from '@/lib/placement/open-link-report';
 import type { DashboardStatEntry } from '@/lib/student-dashboard-stats';
 import { isPlaceholderAttemptId } from '@/lib/test-attempts';
 import type { Prisma } from '@prisma/client';
@@ -140,10 +141,20 @@ export async function fetchElevateXScorecardForAttemptPrisma(
         completedAt: true,
         timeTaken: true,
         attemptRound: true,
+        scheduleId: true,
       },
     });
     if (row) {
       const scorecard = parseElevateXScorecardFromAnswers(row.answers);
+      if (!scorecard && row.scheduleId) {
+        // An open-link attempt must never borrow the report of another exam.
+        const { ensureOpenLinkReport } = await import('@/lib/elevatex/open-link-recovery');
+        const own = await ensureOpenLinkReport(row.id);
+        if (own && 'open' in own) {
+          return { error: 'This open-link exam is still in progress. The report is ready after submission.', status: 404 };
+        }
+        if (own) return { scorecard: tidyOpenLinkScorecard(own.card), attemptId: row.id, userId: row.userId, source: 'open_link_rebuilt' };
+      }
       const elevateX = isElevateXAttemptMeta(row.testId, row.testTitle);
       if (!elevateX) {
         const answers =
@@ -173,9 +184,13 @@ export async function fetchElevateXScorecardForAttemptPrisma(
         return { error: 'Exam report could not be generated for this attempt.', status: 404 };
       }
 
+      if (scorecard?.gradingPending) {
+        const { enqueueOpenLinkGrading } = await import('@/lib/elevatex/open-link-grading-queue');
+        enqueueOpenLinkGrading(row.id);
+      }
       if (scorecard) {
         return {
-          scorecard,
+          scorecard: tidyOpenLinkScorecard(scorecard),
           attemptId: row.id,
           userId: row.userId,
           source: 'attempt_row',
