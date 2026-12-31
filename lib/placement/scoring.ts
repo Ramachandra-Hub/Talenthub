@@ -357,6 +357,9 @@ export function buildCandidate(input: {
   hallTicket: string;
   departmentId: string;
   collegeName?: string | null;
+  email?: string | null;
+  branch?: string | null;
+  year?: string | null;
   examName?: string | null;
   technicalFormat: PlacementCandidate['technicalFormat'];
   enabledSections?: PlacementCandidate['enabledSections'];
@@ -371,6 +374,9 @@ export function buildCandidate(input: {
     hallTicket: input.hallTicket.trim() || `gen-${Date.now()}`,
     departmentId: input.departmentId,
     collegeName: input.collegeName ?? null,
+    email: input.email ?? null,
+    branch: input.branch ?? null,
+    year: input.year ?? null,
     examName: input.examName ?? null,
     startedAt,
     seed: seedSource,

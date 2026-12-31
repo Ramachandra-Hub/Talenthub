@@ -161,6 +161,8 @@ export async function closeElevateXExamWindowPrisma(now = new Date()): Promise<{
 export async function finalizeOpenElevateXAttemptsAfterExamPrisma(options?: {
   force?: boolean;
 }): Promise<number> {
+  // Admins look at results here, so any ungraded open-link programs are picked up.
+  await import('@/lib/elevatex/open-link-grading-queue').catch(() => undefined);
   const windowOpen = !options?.force && (await isElevateXExamWindowOpenPrisma());
 
   const since = new Date(Date.now() - 48 * 60 * 60 * 1000);
@@ -184,9 +186,11 @@ export async function finalizeOpenElevateXAttemptsAfterExamPrisma(options?: {
       score: true,
       totalScore: true,
       answers: true,
+      scheduleId: true,
     },
   });
 
+  const openLinkPapers = new Map();
   const closedUserIds: string[] = [];
   let closed = 0;
   const now = new Date();
@@ -204,6 +208,22 @@ export async function finalizeOpenElevateXAttemptsAfterExamPrisma(options?: {
       continue;
     }
     const scorecard = parseElevateXScorecardFromAnswers(row.answers);
+    if (scoped && row.scheduleId && !scorecard) {
+      // Open-link attempts get a full report from their autosaved answers.
+      const handled = await import('@/lib/elevatex/open-link-recovery')
+        .then((m) => m.closeOpenLinkAttempt(row.id, openLinkPapers))
+        .catch((err) => {
+          console.warn('[open-link] close failed:', err instanceof Error ? err.message : err);
+          return false;
+        });
+      if (handled !== null) {
+        if (handled) {
+          closed += 1;
+          closedUserIds.push(row.userId);
+        }
+        continue;
+      }
+    }
     const score = scorecard
       ? scorecard.percentage
       : resolveStoredPercent(

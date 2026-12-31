@@ -28,7 +28,11 @@ type Props = {
   sectionTitle?: string;
   /** When set, the student may choose only these languages. */
   allowedLanguages?: CodingLanguageId[];
+  /** Save typed code even when it was never run. The server grades it after submission. */
+  keepDrafts?: boolean;
 };
+
+const isStub = (code: string) => !code.trim() || CODING_LANGUAGES.some((l) => l.stub.trim() === code.trim());
 
 type EditorState = {
   language: CodingLanguageId;
@@ -56,6 +60,7 @@ export function PlacementCodingSection({
   defaultLanguage,
   sectionTitle = 'Coding problems',
   allowedLanguages,
+  keepDrafts = false,
 }: Props) {
   const languages = allowedLanguages?.length
     ? CODING_LANGUAGES.filter((language) => allowedLanguages.includes(language.id))
@@ -115,12 +120,35 @@ export function PlacementCodingSection({
     });
   }, [activeProblemId]);
 
+  const saveDraft = (problem: ProgrammingProblem, next: EditorState) => {
+    if (!keepDrafts) return;
+    const saved = submissions[problem.id];
+    const empty = isStub(next.sourceCode);
+    if (empty && !saved) return;
+    const same = saved && saved.sourceCode.trim() === next.sourceCode.trim() && saved.language === next.language;
+    if (same) return;
+    onSubmissionChange({
+      problemId: problem.id,
+      language: next.language,
+      sourceCode: empty ? '' : next.sourceCode,
+      passedCases: 0,
+      totalCases: problem.testCases.length,
+      lastRunAt: '',
+    });
+  };
+
   if (!active || !editor) {
     return <Card className="p-6 text-center text-slate-600">No coding questions available.</Card>;
   }
 
   const setLanguage = (langId: string) => {
     const lang = getCodingLanguage(langId).id;
+    if (keepDrafts) {
+      const next = { language: lang, sourceCode: isStub(editor.sourceCode) ? getCodingLanguage(lang).stub : editor.sourceCode };
+      setEditors((prev) => ({ ...prev, [active.id]: next }));
+      saveDraft(active, next);
+      return;
+    }
     setEditors((prev) => {
       const current = prev[active.id];
       const stub = CODING_LANGUAGES.find((l) => l.id === lang)?.stub ?? CODING_LANGUAGES[0].stub;
@@ -236,7 +264,7 @@ export function PlacementCodingSection({
 
   const sub = submissions[active.id];
   const lastScore =
-    sub && sub.totalCases > 0
+    sub && sub.totalCases > 0 && (!keepDrafts || sub.lastRunAt)
       ? `${sub.passedCases}/${sub.totalCases} test cases passed`
       : 'Run sample or all tests to check your answer';
 
@@ -261,7 +289,10 @@ export function PlacementCodingSection({
                 <p className="font-semibold text-slate-900">
                   {i + 1}. {p.title}
                 </p>
-                <p className="text-xs text-slate-600">{solved ? 'Solved' : 'Not solved'}</p>
+                <p className="text-xs text-slate-600">
+                  {solved ? 'Solved' : keepDrafts && row?.sourceCode.trim() ? 'Answer saved' : 'Not solved'}
+                  {keepDrafts && p.marks ? ` · ${p.marks} marks` : ''}
+                </p>
               </button>
             );
           })}
@@ -280,7 +311,7 @@ export function PlacementCodingSection({
               {active.examPurpose}
             </p>
           ) : null}
-          <p className="text-sm text-slate-700 mt-2">{active.statement}</p>
+          <p className="text-sm text-slate-700 mt-2 whitespace-pre-wrap">{active.statement}</p>
           {active.studentGuide ? (
             <p className="text-sm text-slate-600 mt-2 rounded-lg bg-blue-50/80 border border-blue-100 p-3">
               <span className="font-semibold text-slate-800">How to approach: </span>
@@ -292,6 +323,11 @@ export function PlacementCodingSection({
             the example case, or <strong>Run all tests</strong> to check every hidden case. Last
             result: <span className="font-semibold text-slate-700">{lastScore}</span>
           </p>
+          {keepDrafts ? (
+            <p className="text-xs text-slate-500 mt-1">
+              Your code is saved as you type and is checked against every test case after you submit.
+            </p>
+          ) : null}
           <div className="grid sm:grid-cols-2 gap-3 mt-3 text-xs">
             <div>
               <p className="font-semibold">Sample input</p>
@@ -351,7 +387,10 @@ export function PlacementCodingSection({
             key={active.id}
             language={editor.language}
             value={editor.sourceCode}
-            onChange={setSourceCode}
+            onChange={(code) => {
+              setSourceCode(code);
+              saveDraft(active, { language: editor.language, sourceCode: code });
+            }}
             height="420px"
           />
         </Card>

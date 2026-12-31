@@ -1,5 +1,5 @@
 import type { ProgrammingProblem } from '@/lib/coding/sample-problems';
-import type { CodingDeepAnalysis } from '@/lib/exam-v2/coding-rubric';
+import type { CodingDeepAnalysis, CodingRubricReport } from '@/lib/exam-v2/coding-rubric';
 import type { Question } from '@/lib/types';
 import type { CodingLanguageId } from '@/lib/coding/languages';
 
@@ -72,6 +72,8 @@ export type PlacementCandidate = {
   departmentId: string;
   collegeName?: string | null;
   email?: string | null;
+  branch?: string | null;
+  year?: string | null;
   examName?: string | null;
   startedAt: string;
   /** Seed for deterministic question selection. */
@@ -90,6 +92,8 @@ export type PlacementCandidate = {
   programmingDefaultLanguage?: 'c' | 'python';
   /** Open-link paper scored with the technical-assessment mark scheme. */
   openLinkPaper?: boolean;
+  /** Settings of an uploaded open-link paper. */
+  customPaper?: import('@/lib/exams/custom-open-paper').CustomPaperMeta;
 };
 
 export type PlacementMcqAnswerMap = Record<string, string | null>;
@@ -193,7 +197,7 @@ export type PlacementScorecard = {
   weaknesses: string[];
   recommendations: string[];
   /** Exam Builder / generic exams use subject sections instead of ElevateX employability weights. */
-  reportKind?: 'elevatex' | 'exam';
+  reportKind?: 'elevatex' | 'exam' | 'open-link';
   /** Per-problem marks for coding open-link / hard exams (shown under subject section). */
   problemResults?: Array<{
     position: number;
@@ -204,9 +208,43 @@ export type PlacementScorecard = {
     passedTests: number;
     totalTests: number;
     status: string;
+    language?: string | null;
+    sourceCode?: string | null;
+    rubric?: CodingRubricReport | null;
+    statement?: string;
+    /** Code taken from the student's runs during the exam because the submission held none. */
+    recovered?: boolean;
+  }>;
+  /** Open-link MCQ answers written by the student, saved with the report. */
+  mcqReviews?: Array<{
+    position: number;
+    question: string;
+    options: string[];
+    studentAnswer: string | null;
+    studentAnswerText: string | null;
+    correctAnswer: string;
+    correctAnswerText: string | null;
+    earned: number;
+    marks: number;
   }>;
   /** Nine-parameter coding deep analysis when the exam includes coding questions. */
   codingAnalysis?: CodingDeepAnalysis | null;
   /** True when coding was deferred at submit and full rubrics are still pending. */
   gradingPending?: boolean;
+  openLinkMeta?: OpenLinkReportMeta;
+};
+
+export type OpenLinkReportMeta = {
+  /** The browser never submitted, so the server closed the attempt with the autosaved answers. */
+  closedByServer?: boolean;
+  /** Individual MCQ answers were never stored for this attempt. */
+  mcqAnswersMissing?: boolean;
+  /** Programs were recovered from the run history. */
+  recoveredCode?: boolean;
+  /** The run history was searched for this attempt. */
+  historyChecked?: boolean;
+  /** Overall percentage recorded at the time, kept when no MCQ answers exist. */
+  keptPercentage?: number;
+  /** MCQ marks recorded at the time when the individual answers are missing. */
+  keptMcqSection?: PlacementSectionScore;
 };

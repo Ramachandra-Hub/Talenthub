@@ -28,6 +28,7 @@ export default function PlacementAssessmentStartPage() {
   const [loading, setLoading] = useState(true);
   const [starting, setStarting] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [retaking, setRetaking] = useState(false);
   const launching = useRef(false);
 
   const takeUrl = () => `/placement/take?scheduleId=${encodeURIComponent(currentElevateXScheduleId())}`;
@@ -79,8 +80,9 @@ export default function PlacementAssessmentStartPage() {
       setStarting(false);
       if (message) setLoadError(message);
     };
-    const next = await startElevateXAttempt();
+    const next = await startElevateXAttempt(retaking);
     if (!accept(next)) return fail(null);
+    if (next.completed) setRetaking(false);
     const session = sessionFromStatus(next);
     if (!session || !next.attemptId || !next.candidate) return fail(null);
     const proctorId =
@@ -125,20 +127,44 @@ export default function PlacementAssessmentStartPage() {
       {who ? (
         <p className="text-sm text-slate-600 mb-4">
           {who.fullName} · <span className="font-mono">{who.hallTicket}</span>
+          {who.email ? ` · ${who.email}` : ''}
+          {who.branch ? ` · ${who.branch}` : ''}
+          {who.year ? ` · ${who.year}` : ''}
           {status.examDurationSec ? ` · ${Math.round(status.examDurationSec / 60)} minutes` : ''}
         </p>
       ) : null}
-      {status.completed ? (
-        <div className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-950">
-          <p className="font-semibold">You have already submitted this exam.</p>
-          <p className="mt-1">Each student gets one attempt.</p>
-          {status.attemptId ? (
-            <Link href={`/placement/result/${status.attemptId}`} className="mt-2 inline-block underline">
-              View submission confirmation
-            </Link>
+      {status.completed && !(retaking && status.retake === 'available') ? (
+        <>
+          <div className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-950">
+            <p className="font-semibold">You have already submitted this exam.</p>
+            <p className="mt-1">
+              {status.retake === 'used'
+                ? 'You have used both of your attempts.'
+                : status.retake === 'available'
+                  ? 'Your first attempt has been recorded.'
+                  : status.retake === 'none'
+                    ? 'A second attempt is available only to Computer Science Engineering and CSE (Cyber Security) students.'
+                    : 'Each student gets one attempt.'}
+            </p>
+            {status.attemptId ? (
+              <Link href={`/placement/result/${status.attemptId}`} className="mt-2 inline-block underline">
+                View submission confirmation
+              </Link>
+            ) : null}
+          </div>
+          {status.retake === 'available' ? (
+            <div className="mb-4 space-y-3 rounded-lg border border-slate-300 bg-white p-4 text-sm text-slate-700">
+              <p className="font-semibold text-[#0c2340]">You can write this exam one more time</p>
+              <p>
+                Starting your second attempt removes your first result. Only your second result will count, even if it is lower. You get the same questions in a new order and the full time. This is your last attempt.
+              </p>
+              <Button type="button" className="bg-[#0c2340] text-white hover:bg-[#16304f]" onClick={() => setRetaking(true)}>
+                Write second attempt
+              </Button>
+            </div>
           ) : null}
-        </div>
-      ) : status.examWindowOpen !== true ? (
+        </>
+      ) : status.examWindowOpen !== true && !(retaking && status.retake === 'available') ? (
         <p role="alert" className="mb-4">
           This exam is not open right now, or your roll number is not on its roster.
         </p>
@@ -146,12 +172,34 @@ export default function PlacementAssessmentStartPage() {
         <p role="status">Opening your exam…</p>
       ) : (
         <>
-          {status.inProgress ? (
-            <p className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
-              You have an attempt in progress and its timer is still running. Allow camera access to continue.
+          {status.retake === 'used' || (retaking && status.retake === 'available') ? (
+            <p className="mb-4 rounded-lg border border-slate-300 bg-slate-50 p-3 text-sm text-slate-800">
+              <strong>Second attempt.</strong> Only this result will count.
+              {status.completed ? (
+                <button type="button" className="ml-2 underline" onClick={() => setRetaking(false)}>Cancel</button>
+              ) : null}
             </p>
           ) : null}
-          <ProctorConsentGate startWhenReady onReady={beginExamAfterProctor} onCancel={() => router.replace('/exams')} />
+          {status.inProgress ? (
+            <p className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
+              {status.cameraRequired === false
+                ? 'You have an attempt in progress and its timer is still running. Continue the exam.'
+                : 'You have an attempt in progress and its timer is still running. Allow camera access to continue.'}
+            </p>
+          ) : null}
+          {status.cameraRequired === false ? (
+            <div className="mb-6 rounded-lg border border-slate-200 bg-slate-50 p-4 space-y-3">
+              <p className="text-sm font-semibold text-[#0c2340]">No camera required</p>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                You joined with the no-camera link. Press Start exam to open the same paper. Tab switches are still recorded.
+              </p>
+              <Button type="button" onClick={() => void beginExamAfterProctor()}>
+                Start exam
+              </Button>
+            </div>
+          ) : (
+            <ProctorConsentGate startWhenReady onReady={beginExamAfterProctor} onCancel={() => router.replace('/exams')} />
+          )}
         </>
       )}
       {!starting && <Link href="/exams" className="mt-4 inline-block underline">Back to examinations</Link>}

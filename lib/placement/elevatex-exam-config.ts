@@ -20,10 +20,17 @@ import { placementDepartmentIdFromBranch } from '@/lib/placement/student-candida
 import {
   OPEN_LINK_CODING_COUNT,
   OPEN_LINK_DURATION_MINUTES,
+  OPEN_LINK_MCQ_COUNT,
   OPEN_LINK_TOTAL_MARKS,
   buildOpenLinkMcqs,
   openLinkCodingProblems,
 } from '@/lib/placement/open-link-paper';
+import {
+  customPaperLabel,
+  customPaperTotalMarks,
+  readCustomPaperMeta,
+  type CustomPaperMeta,
+} from '@/lib/exams/custom-open-paper';
 
 export const TOPIC_PREFIX = 'elevatex_cfg:';
 export const PROGRAMMING_SECTION_PROBLEM_COUNT = 3;
@@ -41,6 +48,10 @@ export type ElevateXExamConfig = {
   durationSec?: number;
   programmingProblemCount?: number;
   paperSeed?: string;
+  /** Each student gets the built-in open-link paper in their own order. Absent on older exams. */
+  jumblePerStudent?: boolean;
+  /** Set when an admin uploaded the open-link paper. The stored questions are then used as they are. */
+  customPaper?: CustomPaperMeta;
 };
 
 export function defaultElevateXExamConfig(): ElevateXExamConfig {
@@ -63,6 +74,8 @@ export function serializeElevateXExamConfig(config: ElevateXExamConfig): string 
     durationSec: config.durationSec,
     programmingProblemCount: config.programmingProblemCount,
     paperSeed: config.paperSeed,
+    jumblePerStudent: config.jumblePerStudent,
+    customPaper: config.customPaper,
   })}`;
 }
 
@@ -102,6 +115,8 @@ export function parseElevateXExamConfig(
       programmingProblemCount:
         typeof parsed.programmingProblemCount === 'number' ? parsed.programmingProblemCount : undefined,
       paperSeed: typeof parsed.paperSeed === 'string' ? parsed.paperSeed : undefined,
+      jumblePerStudent: parsed.jumblePerStudent === true,
+      customPaper: parsed.customPaper,
     });
   } catch {
     return null;
@@ -119,6 +134,28 @@ export function mergeElevateXExamConfig(
   stored: Partial<ElevateXExamConfig> | null | undefined,
 ): ElevateXExamConfig {
   const defaults = defaultElevateXExamConfig();
+  if (stored?.paper === 'open-link' && stored.customPaper) {
+    const mcqQuestions = stored.mcqQuestions ?? [];
+    const programmingProblems = stored.programmingProblems ?? [];
+    const customPaper = readCustomPaperMeta(stored.customPaper, mcqQuestions, programmingProblems);
+    if (customPaper && (mcqQuestions.length || programmingProblems.length)) {
+      return {
+        technicalFormats: mergeElevateXTechnicalFormats(stored.technicalFormats),
+        enabledSections: [
+          ...(mcqQuestions.length ? (['technical'] as const) : []),
+          ...(programmingProblems.length ? (['programming'] as const) : []),
+        ],
+        programmingProblems,
+        programmingDefaultLanguage: customPaper.languages.includes('c') ? 'c' : 'python',
+        paper: 'open-link',
+        mcqQuestions,
+        durationSec: stored.durationSec && stored.durationSec > 0 ? stored.durationSec : OPEN_LINK_DURATION_MINUTES * 60,
+        programmingProblemCount: programmingProblems.length,
+        paperSeed: stored.paperSeed,
+        customPaper,
+      };
+    }
+  }
   const enabledRaw = stored?.enabledSections ?? defaults.enabledSections;
   const enabledSet = new Set(
     enabledRaw.filter((id) => PLACEMENT_SECTIONS.some((s) => s.id === id)),
@@ -153,15 +190,16 @@ export function mergeElevateXExamConfig(
     paperSeed: stored?.paperSeed,
     ...(stored?.paper === 'open-link'
       ? {
+          ...(stored.jumblePerStudent ? { jumblePerStudent: true } : {}),
           mcqQuestions:
-            stored.mcqQuestions?.length === 30
+            stored.mcqQuestions?.length === OPEN_LINK_MCQ_COUNT
               ? stored.mcqQuestions
               : buildOpenLinkMcqs(stored.paperSeed || 'open-link'),
           programmingProblems:
             stored.programmingProblems?.length === OPEN_LINK_CODING_COUNT &&
             stored.programmingProblems.every((problem) => typeof problem.marks === 'number')
               ? stored.programmingProblems
-              : openLinkCodingProblems(),
+              : openLinkCodingProblems(stored.paperSeed || 'open-link'),
         }
       : {}),
   };
@@ -181,8 +219,9 @@ export function studentFacingExamTopicLabel(
   if (!raw.startsWith(TOPIC_PREFIX)) return raw;
 
   const config = mergeElevateXExamConfig(parseElevateXExamConfig(raw));
+  if (config.customPaper) return customPaperLabel(config.customPaper, config.durationSec ?? 0);
   if (config.paper === 'open-link') {
-    return 'Section A: 30 MCQs × 2 marks · Section B: 6 programs · 150 marks · 90 min';
+    return 'Section A: 25 MCQs × 2 marks · Section B: 8 programs · 150 marks · 90 min';
   }
   const deptId = departmentBranch ? placementDepartmentIdFromBranch(departmentBranch) : null;
   const parts: string[] = [];
@@ -264,9 +303,26 @@ export function resolveElevateXExamConfigForStudent(
   paper?: 'open-link';
   mcqQuestions: Question[];
   programmingProblemCount: number;
+  jumblePerStudent?: boolean;
+  customPaper?: CustomPaperMeta;
 } {
   const config = mergeElevateXExamConfig(parseElevateXExamConfig(topic));
   const activeSections = getActivePlacementSections(config.enabledSections);
+  if (config.customPaper) {
+    return {
+      technicalFormat: 'mcq',
+      enabledSections: config.enabledSections,
+      activeSections,
+      examTotalMarks: customPaperTotalMarks(config.customPaper),
+      examDurationSec: config.durationSec ?? OPEN_LINK_DURATION_MINUTES * 60,
+      programmingProblems: config.programmingProblems,
+      programmingDefaultLanguage: config.programmingDefaultLanguage,
+      paper: 'open-link',
+      mcqQuestions: config.mcqQuestions ?? [],
+      programmingProblemCount: config.programmingProblems.length,
+      customPaper: config.customPaper,
+    };
+  }
   const totals = computePlacementExamTotals(activeSections);
   const openLink = config.paper === 'open-link';
   const problemCount = openLink
@@ -285,6 +341,7 @@ export function resolveElevateXExamConfigForStudent(
     paper: config.paper,
     mcqQuestions: openLink ? config.mcqQuestions ?? [] : [],
     programmingProblemCount: problemCount,
+    ...(openLink && config.jumblePerStudent ? { jumblePerStudent: true } : {}),
   };
 }
 

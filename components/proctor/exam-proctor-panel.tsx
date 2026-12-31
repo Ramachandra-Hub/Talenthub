@@ -17,6 +17,8 @@ type Props = {
   onEnterFullscreen: () => void;
   /** Fired when the portaled <video> mounts so the hook can attach an existing stream. */
   onVideoMount?: () => void;
+  /** No-camera exams keep the tab-switch counts and hide the camera preview. */
+  hideCamera?: boolean;
 };
 
 /** Floating proctor HUD — camera preview is local-only; only tab switches are flagged. */
@@ -31,6 +33,7 @@ export function ExamProctorPanel({
   autoSubmitTriggered,
   onEnterFullscreen,
   onVideoMount,
+  hideCamera = false,
 }: Props) {
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
@@ -60,10 +63,13 @@ export function ExamProctorPanel({
       >
         <div className="px-2 py-1 bg-[#0c2340] text-white flex items-center justify-between gap-1">
           <span className="text-[9px] font-bold uppercase tracking-wide">Proctor</span>
-          <Badge tone={cameraReady ? 'success' : 'danger'} className="text-[9px] px-1 py-0">
-            {cameraReady ? 'Live' : 'Off'}
-          </Badge>
+          {hideCamera ? null : (
+            <Badge tone={cameraReady ? 'success' : 'danger'} className="text-[9px] px-1 py-0">
+              {cameraReady ? 'Live' : 'Off'}
+            </Badge>
+          )}
         </div>
+        {hideCamera ? null : (
         <div className="relative h-12 bg-slate-900">
           <video
             ref={bindVideo}
@@ -83,6 +89,7 @@ export function ExamProctorPanel({
             </div>
           ) : null}
         </div>
+        )}
         <div className="px-2 py-1.5 space-y-0.5 text-[9px] leading-tight text-slate-600">
           <div className="flex justify-between gap-1">
             <span>Tab switches</span>

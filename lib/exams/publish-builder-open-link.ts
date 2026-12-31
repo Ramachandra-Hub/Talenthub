@@ -1,7 +1,7 @@
 import { prisma } from '@/lib/prisma';
 import type { DbServiceClient } from '@/lib/db/get-db-service';
 import { DEPARTMENTS } from '@/lib/college-brand';
-import { publishProExam, type PublishProExamResult } from '@/lib/exams/publish-pro-exam';
+import { publishProExam, type PublishProExamInput, type PublishProExamResult } from '@/lib/exams/publish-pro-exam';
 import {
   OPEN_LINK_DURATION_MINUTES,
   OPEN_LINK_TOTAL_MARKS,
@@ -25,12 +25,15 @@ export async function publishBuilderOpenLinkExam(
     primaryDepartment?: string;
     startsAt: Date;
     endsAt: Date;
+    /** Reserved exam id and tokens, so the paper and links are known before publishing. */
+    reserved?: { examId: string; tokens: NonNullable<PublishProExamInput['openLinkTokens']> };
   },
 ): Promise<PublishProExamResult & { examId: string }> {
   const window = normalizeOpenLinkWindow(input.startsAt, input.endsAt);
 
   const exam = await prisma.exam.create({
     data: {
+      ...(input.reserved ? { id: input.reserved.examId } : {}),
       title: await uniqueExamTitle(input.title),
       description: input.description?.trim() || 'Open-link technical assessment',
       duration: OPEN_LINK_DURATION_MINUTES,
@@ -51,6 +54,7 @@ export async function publishBuilderOpenLinkExam(
     targetYears: [],
     usesSlotScheduling: false,
     openLinkEnabled: true,
+    openLinkTokens: input.reserved?.tokens,
   });
 
   return {

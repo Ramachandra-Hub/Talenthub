@@ -12,6 +12,7 @@ import { guestRollForEmail, validateOpenLinkGuest } from '@/lib/exams/open-link-
 import { elevateXRequiresStudentRoster } from '@/lib/exam-builder/create-exam-request';
 import { localDateTimeValue } from '@/lib/datetime-local';
 import { normalizeOpenLinkWindow } from '@/lib/exams/open-link-window';
+import { cameraRequiredForOpenToken, openJoinPath } from '@/lib/exams/open-exam-link';
 import { withGeneratedInsertId } from '@/lib/db/insert-id';
 import type { PlacementCandidate } from '@/lib/placement/types';
 
@@ -26,29 +27,34 @@ const candidate: PlacementCandidate = {
 };
 
 describe('open-link ElevateX paper', () => {
-  it('builds the technical-assessment pattern: 30 MCQs and 6 programs', () => {
+  it('builds the technical-assessment pattern: 25 jumbled MCQs and 8 mixed programs', () => {
     const questions = buildOpenLinkMcqs('exam-seed');
     expect(questions).toHaveLength(OPEN_LINK_MCQ_COUNT);
     expect(questions.every((q) => q.options?.length === 4)).toBe(true);
     expect(new Set(questions.map((q) => q.question_text)).size).toBe(OPEN_LINK_MCQ_COUNT);
     expect(buildOpenLinkMcqs('exam-seed').map((q) => q.question_text)).toEqual(questions.map((q) => q.question_text));
+    expect(new Set(questions.map((q) => q.difficulty))).toEqual(new Set(['easy', 'medium', 'hard']));
+    expect(questions.some((q) => /c\+\+|dbms|database management/i.test(`${q.question_text} ${q.category_id}`))).toBe(false);
 
-    const problems = openLinkCodingProblems();
+    const problems = openLinkCodingProblems('exam-seed');
     expect(problems).toHaveLength(OPEN_LINK_CODING_COUNT);
-    expect(problems.map((p) => p.marks)).toEqual([10, 10, 15, 15, 20, 20]);
-    expect(problems.reduce((sum, p) => sum + (p.marks ?? 0), 0)).toBe(90);
+    expect(problems.filter((p) => p.difficulty === 'Easy')).toHaveLength(3);
+    expect(problems.filter((p) => p.difficulty === 'Medium')).toHaveLength(3);
+    expect(problems.filter((p) => p.difficulty === 'Hard')).toHaveLength(2);
+    expect(problems.reduce((sum, p) => sum + (p.marks ?? 0), 0)).toBe(100);
     expect(OPEN_LINK_TOTAL_MARKS).toBe(150);
     expect(problems.every((p) => p.testCases.length >= 3)).toBe(true);
+    expect(problems.some((p) => /c\+\+|dbms|sql/i.test(`${p.title} ${p.statement}`))).toBe(false);
   });
 
-  it('scores answers with 2 marks per correct MCQ and full program marks only when every test passes', () => {
+  it('scores MCQs by question and coding with the nine evaluation parameters', () => {
     const questions = buildOpenLinkMcqs('exam-seed');
     const answers = Object.fromEntries(questions.map((q, i) => [q.id, i < 15 ? q.correct_answer : '']));
     const mcq = scoreOpenLinkMcqs(questions, answers);
     expect(mcq.earned).toBe(30);
-    expect(mcq.marks).toBe(60);
+    expect(mcq.marks).toBe(50);
 
-    const problems = openLinkCodingProblems();
+    const problems = openLinkCodingProblems('exam-seed');
     const coding = scoreOpenLinkCoding(problems, {
       [problems[0]!.id]: {
         problemId: problems[0]!.id,
@@ -67,8 +73,11 @@ describe('open-link ElevateX paper', () => {
         lastRunAt: '2026-12-29T08:10:00.000Z',
       },
     });
-    expect(coding.earned).toBe(10);
-    expect(coding.problemResults[0]?.earned).toBe(0);
+    expect(coding.problemResults[0]?.earned).toBeGreaterThan(0);
+    expect(coding.problemResults[1]?.earned ?? 0).toBeGreaterThan(coding.problemResults[0]?.earned ?? 0);
+    expect(coding.problemResults[1]?.rubric?.parameters).toHaveLength(9);
+    expect(coding.problemResults[1]?.sourceCode).toBe('print(1)');
+    expect(coding.codingAnalysis?.aggregate.parameters).toHaveLength(9);
 
     const card = buildOpenLinkScorecard({
       candidate,
@@ -88,9 +97,15 @@ describe('open-link ElevateX paper', () => {
       startedAt: candidate.startedAt,
       completedAt: '2026-12-29T09:00:00.000Z',
     });
-    expect(card.earnedMarks).toBe(40);
+    const codingMarks = card.problemResults?.[1]?.earned ?? 0;
+    expect(card.reportKind).toBe('open-link');
+    expect(card.earnedMarks).toBe(30 + codingMarks);
     expect(card.totalMarks).toBe(150);
-    expect(card.percentage).toBe(26.67);
+    expect(card.percentage).toBe(Math.round(((30 + codingMarks) / 150) * 10000) / 100);
+    expect(card.mcqReviews).toHaveLength(25);
+    expect(card.mcqReviews?.[0]?.studentAnswer).toBeTruthy();
+    expect(card.problemResults?.[1]?.sourceCode).toBe('print(1)');
+    expect(card.codingAnalysis?.perQuestion).toHaveLength(1);
   });
 
   it('fills a blank report percentage from earned and total marks', () => {
@@ -118,12 +133,14 @@ describe('open-link ElevateX paper', () => {
     expect(
       validateOpenLinkGuest({
         fullName: 'Ada Student',
+        rollNumber: '21CS001',
         branch: 'Computer Science Engineering',
         year: 'III Year',
         email: 'ada@example.com',
       }),
     ).toBeNull();
-    expect(validateOpenLinkGuest({ fullName: 'A', branch: 'Computer Science Engineering', year: 'III Year', email: 'ada@example.com' })).toBeTruthy();
+    expect(validateOpenLinkGuest({ fullName: 'A', rollNumber: '21CS001', branch: 'Computer Science Engineering', year: 'III Year', email: 'ada@example.com' })).toBeTruthy();
+    expect(validateOpenLinkGuest({ fullName: 'Ada Student', rollNumber: '', branch: 'Computer Science Engineering', year: 'III Year', email: 'ada@example.com' })).toBeTruthy();
     expect(guestRollForEmail('Ada@Example.com')).toBe(guestRollForEmail('ada@example.com'));
     expect(guestRollForEmail('ada@example.com')).toMatch(/^OL[0-9A-F]{12}$/);
   });
@@ -161,6 +178,13 @@ describe('open-link ElevateX paper', () => {
     expect(page).toContain('Thank you.');
     expect(page).not.toContain('ElevateXScorecardView');
     expect(page).not.toContain('Your examination report');
+  });
+
+  it('waives the camera only for the separate no-camera token', () => {
+    expect(openJoinPath('camera-token')).toBe('/join/camera-token');
+    expect(cameraRequiredForOpenToken('no-camera-token', 'camera-token')).toBe(true);
+    expect(cameraRequiredForOpenToken('no-camera-token', 'no-camera-token')).toBe(false);
+    expect(cameraRequiredForOpenToken(null, 'camera-token')).toBe(true);
   });
 
   it('keeps an open-link window that already covers the paper', () => {

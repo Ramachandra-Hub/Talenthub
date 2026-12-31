@@ -4,6 +4,7 @@ import {
   type ElevateXAttemptState,
 } from '@/lib/elevatex/assigned-window';
 import type { ElevateXAttemptStatus } from '@/lib/placement/elevatex-attempt';
+import { OPEN_LINK_DRAFT_KEY } from '@/lib/elevatex/open-link-grading-queue';
 
 export const NO_STORE = { 'Cache-Control': 'private, no-store' };
 
@@ -17,13 +18,21 @@ export function elevateXStatusPayload(
     fullName: exam.fullName,
     hallTicket: exam.rollNumber,
     collegeName: exam.college,
+    email: exam.email,
+    branch: exam.branch,
+    year: exam.year,
     examTitle: exam.title,
   };
-  const base = { departmentId: exam.departmentId, candidate };
+  const base = {
+    departmentId: exam.departmentId,
+    candidate,
+    ...(exam.retake ? { retake: exam.retake.active ? ('used' as const) : exam.retake.allowed ? ('available' as const) : ('none' as const) } : {}),
+  };
 
   if (attempt?.completed && !(attempt.autoClosed && canFinishElevateX(exam, attempt))) {
     return {
       ...base,
+      ...(exam.retake?.allowed ? { cameraRequired: exam.cameraRequired !== false, examDurationSec: exam.config.examDurationSec } : {}),
       completed: true,
       examWindowOpen: false,
       inProgress: false,
@@ -59,8 +68,20 @@ export function elevateXStatusPayload(
     programmingDefaultLanguage: c.programmingDefaultLanguage,
     programmingProblemCount: c.programmingProblems.length,
     openLinkPaper: c.paper === 'open-link',
+    savedAnswers:
+      attempt && c.paper === 'open-link'
+        ? (attempt.answers[OPEN_LINK_DRAFT_KEY] as ElevateXAttemptStatus['savedAnswers'] | undefined)
+        : undefined,
+    cameraRequired: exam.cameraRequired !== false,
+    customPaper: c.customPaper,
     // Questions are released only once the attempt has started.
     programmingProblems: attempt && c.enabledSections.includes('programming') ? c.programmingProblems : [],
-    mcqQuestions: attempt && c.paper === 'open-link' ? c.mcqQuestions : [],
+    mcqQuestions:
+      attempt && c.paper === 'open-link'
+        ? c.customPaper || c.jumblePerStudent
+          ? // The answer key stays on the server, which does the scoring.
+            c.mcqQuestions.map((q) => ({ ...q, correct_answer: '', explanation: null }))
+          : c.mcqQuestions
+        : [],
   };
 }

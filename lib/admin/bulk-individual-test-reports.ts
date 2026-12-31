@@ -5,6 +5,8 @@ import { formatScorePercent, formatScorePercentLabel } from '@/lib/format-score'
 import { fetchElevateXScorecardForAdmin } from '@/lib/admin/fetch-elevatex-scorecard-client';
 import type { TestReportRow } from '@/lib/admin/test-reports-data';
 import { buildElevateXScorecardPdfBlob } from '@/lib/placement/elevatex-scorecard-pdf';
+import { buildOpenLinkReportPdfBlob } from '@/lib/placement/open-link-report-pdf';
+import { isOpenLinkScorecard, openLinkMissingCodeLabel, openLinkReportNotes, openLinkStudentAnswerLabel } from '@/lib/placement/open-link-report';
 import type { PlacementScorecard } from '@/lib/placement/types';
 import { codingRubricCsvHeaders, codingRubricCsvValues } from '@/lib/exam-v2/coding-rubric';
 
@@ -113,6 +115,31 @@ function buildElevateXScorecardCsv(scorecard: PlacementScorecard, row: TestRepor
       ].join(','),
     ),
     '',
+    'Multiple-choice answers',
+    ['#', 'Question', 'Student answer', 'Correct answer', 'Marks'].join(','),
+    ...(scorecard.mcqReviews ?? []).map((row) =>
+      [
+        row.position,
+        escapeCsv(row.question),
+        escapeCsv(row.studentAnswer ? `${row.studentAnswer}${row.studentAnswerText ? ` · ${row.studentAnswerText}` : ''}` : 'Not answered'),
+        escapeCsv(`${row.correctAnswer}${row.correctAnswerText ? ` · ${row.correctAnswerText}` : ''}`),
+        `${row.earned} / ${row.marks}`,
+      ].join(','),
+    ),
+    '',
+    'Programs written by the student',
+    ['#', 'Program', 'Language', 'Tests', 'Marks', 'Source'].join(','),
+    ...(scorecard.problemResults ?? []).map((row) =>
+      [
+        row.position,
+        escapeCsv(row.title),
+        escapeCsv(row.language || ''),
+        `${row.passedTests}/${row.totalTests || ''}`,
+        `${row.earned} / ${row.marks}`,
+        escapeCsv(row.sourceCode || 'No program submitted.'),
+      ].join(','),
+    ),
+    '',
     'Leaderboard coding columns',
     ['Student', 'Roll', 'Email', ...rubricHeaders, 'Coding Total', 'Overall %'].join(','),
     [
@@ -124,6 +151,47 @@ function buildElevateXScorecardCsv(scorecard: PlacementScorecard, row: TestRepor
       formatScorePercent(scorecard.percentage),
     ].join(','),
   ];
+  return lines.join('\n');
+}
+
+function buildOpenLinkReportCsv(scorecard: PlacementScorecard, row: TestReportRow): string {
+  const lines = [
+    'Open-link examination report',
+    `Student,${escapeCsv(scorecard.candidate.fullName || row.student_name)}`,
+    `Roll,${escapeCsv(scorecard.candidate.hallTicket || row.roll_number)}`,
+    `Email,${escapeCsv(scorecard.candidate.email || row.email)}`,
+    `Branch,${escapeCsv(scorecard.candidate.branch || row.branch || '')}`,
+    `Year,${escapeCsv(scorecard.candidate.year || row.academic_year || '')}`,
+    `Marks,${scorecard.earnedMarks} / ${scorecard.totalMarks}`,
+    `Percentage,${formatScorePercent(scorecard.percentage)}`,
+    ...openLinkReportNotes(scorecard).map((note) => `Note,${escapeCsv(note)}`),
+    '',
+    'Section A · Question-wise MCQ report',
+    ['#', 'Question', 'Student answer', 'Correct answer', 'Marks'].join(','),
+    ...(scorecard.mcqReviews ?? []).map((item) =>
+      [
+        item.position,
+        escapeCsv(item.question),
+        escapeCsv(item.studentAnswer ? `${item.studentAnswer}${item.studentAnswerText ? ` · ${item.studentAnswerText}` : ''}` : openLinkStudentAnswerLabel(scorecard)),
+        escapeCsv(`${item.correctAnswer}${item.correctAnswerText ? ` · ${item.correctAnswerText}` : ''}`),
+        `${scorecard.openLinkMeta?.mcqAnswersMissing ? '-' : item.earned} / ${item.marks}`,
+      ].join(','),
+    ),
+    '',
+    'Section B · Coding evaluation',
+  ];
+  for (const problem of scorecard.problemResults ?? []) {
+    lines.push(
+      `P${problem.position},${escapeCsv(problem.title)},${escapeCsv(problem.language || '')},${problem.passedTests}/${problem.totalTests || ''},${problem.earned} / ${problem.marks}`,
+    );
+    const params = problem.sourceCode?.trim() ? problem.rubric?.parameters ?? [] : [];
+    if (params.length) lines.push(['Parameter', 'Earned', 'Max'].join(','));
+    for (const param of params) {
+      lines.push([escapeCsv(param.label), String(param.earned), String(param.maxPoints)].join(','));
+    }
+    lines.push(`Answer written by the student,${escapeCsv(problem.sourceCode || openLinkMissingCodeLabel(scorecard))}`);
+    lines.push('');
+  }
   return lines.join('\n');
 }
 
@@ -164,9 +232,19 @@ export async function downloadAllIndividualTestReportsZip(
           zip.file(`${stem}.csv`, buildGenericAttemptCsv(row));
         }
       } else if (options.format === 'pdf') {
-        zip.file(`${stem}.pdf`, await buildElevateXScorecardPdfBlob(result.scorecard));
+        zip.file(
+          `${stem}.pdf`,
+          isOpenLinkScorecard(result.scorecard)
+            ? buildOpenLinkReportPdfBlob(result.scorecard)
+            : await buildElevateXScorecardPdfBlob(result.scorecard),
+        );
       } else {
-        zip.file(`${stem}.csv`, buildElevateXScorecardCsv(result.scorecard, row));
+        zip.file(
+          `${stem}.csv`,
+          isOpenLinkScorecard(result.scorecard)
+            ? buildOpenLinkReportCsv(result.scorecard, row)
+            : buildElevateXScorecardCsv(result.scorecard, row),
+        );
       }
 
       filesAdded += 1;

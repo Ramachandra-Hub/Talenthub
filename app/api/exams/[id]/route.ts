@@ -19,7 +19,7 @@ export async function GET(request: NextRequest, context: Params) {
   if (!exam) return NextResponse.json({ error: 'Exam not found' }, { status: 404 });
   if (auth.ctx.resolved.role !== 'admin') {
     return NextResponse.json({
-      exam: { ...exam, open_link_token: null, open_link_password: null },
+      exam: { ...exam, open_link_token: null, open_link_no_camera_token: null, open_link_password: null },
     });
   }
   return NextResponse.json({ exam });

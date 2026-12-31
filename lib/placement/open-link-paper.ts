@@ -1,78 +1,109 @@
 import type { Question } from '@/lib/types';
-import { makeMcq } from '@/lib/competitive-exam/question-factory';
-import { cLanguageMcqBank } from '@/lib/placement/c-language-mcq-bank';
+import { forkRng, shuffleInPlace } from '@/lib/competitive-exam/seed-rng';
+import { remixMcqOptions } from '@/lib/competitive-exam/question-factory';
+import { technicalBitsMcqBank } from '@/lib/placement/technical-bits-mcq-bank';
 import { OPEN_LINK_CODING_PROBLEMS } from '@/lib/placement/open-link-coding';
 import type { ProgrammingProblem } from '@/lib/coding/sample-problems';
 
-export const OPEN_LINK_MCQ_COUNT = 30;
+export const OPEN_LINK_MCQ_COUNT = 25;
 export const OPEN_LINK_MCQ_MARKS = 2;
 export const OPEN_LINK_SECTION_A_MARKS = OPEN_LINK_MCQ_COUNT * OPEN_LINK_MCQ_MARKS;
-export const OPEN_LINK_CODING_COUNT = 6;
-export const OPEN_LINK_SECTION_B_MARKS = 90;
+export const OPEN_LINK_CODING_COUNT = 8;
+export const OPEN_LINK_EASY_CODING_COUNT = 3;
+export const OPEN_LINK_MEDIUM_CODING_COUNT = 3;
+export const OPEN_LINK_HARD_CODING_COUNT = 2;
+export const OPEN_LINK_SECTION_B_MARKS = 100;
 export const OPEN_LINK_TOTAL_MARKS = OPEN_LINK_SECTION_A_MARKS + OPEN_LINK_SECTION_B_MARKS;
 export const OPEN_LINK_DURATION_MINUTES = 90;
-export const OPEN_LINK_LANGUAGES = ['c', 'cpp', 'java', 'python'] as const;
+export const OPEN_LINK_LANGUAGES = ['c', 'java', 'python'] as const;
 
-const RANK = { easy: 0, medium: 1, hard: 2 } as const;
-
-/** Extra technical MCQs so the open-link paper can freeze 30 four-option questions. */
-const OPEN_LINK_EXTRA_MCQS: Question[] = [
-  ['Which operator gives the remainder of integer division in C?', ['/', '%', '//', '**'], 'B', 'easy'],
-  ['What is the size of a char in standard C?', ['1 byte', '2 bytes', '4 bytes', '8 bytes'], 'A', 'easy'],
-  ['Which loop checks the condition after the body executes at least once?', ['for', 'while', 'do-while', 'if'], 'C', 'easy'],
-  ['What does && represent in C?', ['bitwise AND', 'logical AND', 'address of', 'logical OR'], 'B', 'easy'],
-  ['Which keyword exits the nearest loop immediately?', ['continue', 'break', 'return', 'goto'], 'B', 'easy'],
-  ['An array index in C starts at which value?', ['0', '1', '-1', 'Depends on the compiler'], 'A', 'easy'],
-  ['Which function reads a whole line including spaces?', ['scanf("%s")', 'gets / fgets', 'getchar only', 'puts'], 'B', 'medium'],
-  ['What is a pointer in C?', ['A variable that stores an address', 'A keyword for constants', 'A loop counter', 'A header file'], 'A', 'medium'],
-  ['Which format specifier prints a string?', ['%d', '%c', '%s', '%f'], 'C', 'easy'],
-  ['What does strlen return for "RCE"?', ['2', '3', '4', '0'], 'B', 'easy'],
-  ['Which storage class keeps a local variable alive between calls?', ['auto', 'register', 'static', 'extern'], 'C', 'medium'],
-  ['A structure in C groups which of the following?', ['Only integers', 'Variables of possibly different types', 'Only functions', 'Only pointers'], 'B', 'medium'],
-  ['What is the result of 5 / 2 in integer C arithmetic?', ['2.5', '2', '3', '2.0'], 'B', 'easy'],
-  ['Which header declares malloc and free?', ['stdio.h', 'stdlib.h', 'string.h', 'math.h'], 'B', 'medium'],
-  ['What does the -> operator access?', ['An array element', 'A structure member through a pointer', 'A bit field only', 'A function argument'], 'B', 'hard'],
-].map((row, i) =>
-  makeMcq({
-    id: `open-extra-mcq-${i + 1}`,
-    topicSlug: 'technical-c-language',
-    difficulty: row[3] as Question['difficulty'],
-    question_text: row[0] as string,
-    options: row[1] as [string, string, string, string],
-    correctLetter: row[2] as 'A' | 'B' | 'C' | 'D',
-    explanation: null,
-  }),
-);
+const BLOCKED_TOPIC = /c\+\+|cpp|dbms|database/i;
 
 function fourOptions(question: Question): boolean {
   return Array.isArray(question.options) && question.options.length === 4 && Boolean(question.correct_answer);
 }
 
-/** Same 30 MCQs for every student on this open-link exam, ordered from basic to advanced. */
+function allowedMcq(question: Question): boolean {
+  const haystack = `${question.category_id} ${question.question_text} ${(question.tags ?? []).join(' ')}`;
+  return fourOptions(question) && !BLOCKED_TOPIC.test(haystack);
+}
+
+function takeDifficulty(pool: Question[], difficulty: Question['difficulty'], count: number, rng: () => number): Question[] {
+  const rows = pool.filter((question) => question.difficulty === difficulty);
+  shuffleInPlace(rows, rng);
+  return rows.slice(0, count);
+}
+
+/** 25 Technical Bits MCQs, mixed across easy, medium and difficult, jumbled for this exam. */
 export function buildOpenLinkMcqs(seed: string): Question[] {
-  const pool = [...cLanguageMcqBank(), ...OPEN_LINK_EXTRA_MCQS].filter(fourOptions);
-  const seen = new Set<string>();
-  const unique = pool.filter((q) => {
-    const key = q.question_text.trim().toLowerCase();
-    if (!key || seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-  void seed;
-  unique.sort((a, b) => RANK[a.difficulty] - RANK[b.difficulty] || a.id.localeCompare(b.id));
-  return unique.slice(0, OPEN_LINK_MCQ_COUNT).map((q, i) => ({
-    ...q,
-    id: `open-mcq-${i + 1}`,
+  const rng = forkRng(seed || 'open-link', 'technical-bits-mcq');
+  const pool = technicalBitsMcqBank().filter(allowedMcq);
+  const picked = [
+    ...takeDifficulty(pool, 'easy', 8, rng),
+    ...takeDifficulty(pool, 'medium', 10, rng),
+    ...takeDifficulty(pool, 'hard', 7, rng),
+  ];
+  if (picked.length < OPEN_LINK_MCQ_COUNT) {
+    const used = new Set(picked.map((question) => question.id));
+    const rest = pool.filter((question) => !used.has(question.id));
+    shuffleInPlace(rest, rng);
+    picked.push(...rest.slice(0, OPEN_LINK_MCQ_COUNT - picked.length));
+  }
+  shuffleInPlace(picked, rng);
+  return picked.slice(0, OPEN_LINK_MCQ_COUNT).map((question, index) => ({
+    ...remixMcqOptions(question, rng),
+    id: `open-mcq-${index + 1}`,
   }));
 }
 
-export function openLinkCodingProblems(): ProgrammingProblem[] {
-  return OPEN_LINK_CODING_PROBLEMS.slice(0, OPEN_LINK_CODING_COUNT);
+export function openLinkCodingProblems(seed = 'open-link'): ProgrammingProblem[] {
+  const problems = OPEN_LINK_CODING_PROBLEMS.slice(0, OPEN_LINK_CODING_COUNT);
+  const rng = forkRng(seed || 'open-link', 'technical-bits-coding');
+  shuffleInPlace(problems, rng);
+  return problems;
+}
+
+const LETTERS = ['A', 'B', 'C', 'D'];
+// "All of the above" and similar options only make sense in their original place.
+const FIXED_OPTION = /\b(all|none|both|neither)\b.*\b(above|these|them)\b|\bboth\s*\(?[a-d]\)?\s*(and|&)/i;
+
+/**
+ * The same paper in one student's own order: questions, options and programs are jumbled.
+ * Ids never change, and grading rebuilds this exact order from the attempt id.
+ */
+export function openLinkPaperForAttempt(
+  mcqs: Question[],
+  programs: ProgrammingProblem[],
+  attemptId: string,
+): { mcqs: Question[]; programs: ProgrammingProblem[] } {
+  const jumbled = mcqs.map((q) => {
+    const options = (q.options?.length === 4 ? q.options : [q.option_a, q.option_b, q.option_c, q.option_d]).map((o) => String(o ?? ''));
+    const correct = LETTERS.indexOf(String(q.correct_answer ?? '').trim().toUpperCase().charAt(0));
+    if (correct < 0 || options.some((o) => FIXED_OPTION.test(o))) return q;
+    const order = [0, 1, 2, 3];
+    shuffleInPlace(order, forkRng(attemptId, `open-link-options:${q.id}`));
+    const shown = order.map((i) => options[i]!);
+    const at = order.indexOf(correct);
+    return {
+      ...q,
+      options: shown,
+      option_a: shown[0],
+      option_b: shown[1],
+      option_c: shown[2],
+      option_d: shown[3],
+      correct_answer: LETTERS[at]!,
+      explanation: `Correct answer: (${LETTERS[at]}) ${shown[at]}`,
+    };
+  });
+  shuffleInPlace(jumbled, forkRng(attemptId, 'open-link-mcq-order'));
+  const jumbledPrograms = [...programs];
+  shuffleInPlace(jumbledPrograms, forkRng(attemptId, 'open-link-program-order'));
+  return { mcqs: jumbled, programs: jumbledPrograms };
 }
 
 export function openLinkProblemMarks(problem: ProgrammingProblem): number {
   if (typeof problem.marks === 'number' && problem.marks > 0) return problem.marks;
-  if (problem.difficulty === 'Easy') return 10;
+  if (problem.difficulty === 'Easy') return 5;
   if (problem.difficulty === 'Hard') return 20;
   return 15;
 }

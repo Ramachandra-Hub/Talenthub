@@ -79,6 +79,7 @@ export default function AdminExamBuilderPage() {
   const [openLinkStart, setOpenLinkStart] = useState(() => defaultOpenLinkWindow().start);
   const [openLinkEnd, setOpenLinkEnd] = useState(() => defaultOpenLinkWindow().end);
   const [openLinkUrl, setOpenLinkUrl] = useState<string | null>(null);
+  const [openLinkNoCameraUrl, setOpenLinkNoCameraUrl] = useState<string | null>(null);
 
   useEffect(() => {
     void fetch('/api/department-groups', { credentials: 'include' })
@@ -269,6 +270,7 @@ export default function AdminExamBuilderPage() {
         message?: string;
         takeUrl?: string;
         openLinkPath?: string;
+        openLinkNoCameraPath?: string;
         warnings?: string[];
       };
       if (!res.ok) throw new Error(json.error ?? 'Publish failed');
@@ -277,6 +279,7 @@ export default function AdminExamBuilderPage() {
       setSuccess(`${json.message ?? 'Exam published.'}${warn}`);
       setTakeUrl(json.takeUrl ?? null);
       setOpenLinkUrl(json.openLinkPath ? `${window.location.origin}${json.openLinkPath}` : null);
+      setOpenLinkNoCameraUrl(json.openLinkNoCameraPath ? `${window.location.origin}${json.openLinkNoCameraPath}` : null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Publish failed');
     } finally {
@@ -480,7 +483,7 @@ export default function AdminExamBuilderPage() {
             <span>
               <span className="block text-sm font-semibold text-slate-900">Open link</span>
               <span className="block text-xs text-slate-600 mt-0.5">
-                Share a link. Students enter name, branch, year, and email, then write 30 MCQs and 6
+                Share a link. Students enter name, roll number, branch, year, and email, then write 25 MCQs and 8
                 programs. No roster upload.
               </span>
             </span>
@@ -602,7 +605,7 @@ export default function AdminExamBuilderPage() {
           </p>
         ) : isElevateX && openLinkEnabled ? (
           <p className="text-sm text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
-            Open-link paper: 30 MCQs and 6 programs, 150 marks, 90 minutes. Publish to get the student link.
+            Open-link paper: 25 MCQs and 8 programs, 150 marks, 90 minutes. Publish to get the student link.
           </p>
         ) : isElevateX ? (
           <p className="text-sm text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
@@ -658,7 +661,10 @@ export default function AdminExamBuilderPage() {
           </Link>
         </div>
         {openLinkUrl ? (
-          <p className="text-sm font-mono break-all text-slate-800">{openLinkUrl}</p>
+          <p className="text-sm font-mono break-all text-slate-800">Camera required: {openLinkUrl}</p>
+        ) : null}
+        {openLinkNoCameraUrl ? (
+          <p className="text-sm font-mono break-all text-slate-800">No camera: {openLinkNoCameraUrl}</p>
         ) : null}
       </Card>
 

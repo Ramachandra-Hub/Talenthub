@@ -3,7 +3,10 @@
 import { Button } from '@/components/ui/button';
 import { LoadingScreen } from '@/components/ui/loading-screen';
 import { ElevateXScorecardView } from '@/components/placement/elevatex-scorecard-view';
+import { OpenLinkReportView } from '@/components/placement/open-link-report-view';
 import { downloadElevateXScorecardPdf } from '@/lib/placement/elevatex-scorecard-pdf';
+import { downloadOpenLinkReportPdf } from '@/lib/placement/open-link-report-pdf';
+import { isOpenLinkScorecard } from '@/lib/placement/open-link-report';
 import type { PlacementScorecard } from '@/lib/placement/types';
 import { AppModal, AppModalPanel } from '@/components/ui/app-modal';
 
@@ -28,7 +31,8 @@ export function ElevateXScorecardReportModal({
 }: ElevateXScorecardReportModalProps) {
   if (!open) return null;
 
-  const pdfName = `${(scorecard?.reportKind === 'exam' ? 'exam' : 'elevatex')}-${(rollNumber || studentName).replace(/[^a-zA-Z0-9_-]+/g, '_')}.pdf`;
+  const openLink = isOpenLinkScorecard(scorecard);
+  const pdfName = `${openLink ? 'open-link' : scorecard?.reportKind === 'exam' ? 'exam' : 'elevatex'}-${(rollNumber || studentName).replace(/[^a-zA-Z0-9_-]+/g, '_')}.pdf`;
 
   return (
     <AppModal open onClose={onClose} ariaLabel="Close student section report">
@@ -36,7 +40,7 @@ export function ElevateXScorecardReportModal({
         <div className="shrink-0 border-b border-slate-200 px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
             <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-              {scorecard?.candidate.examName?.trim() || 'Exam'} · Section-wise full report
+              {openLink ? 'Open-link question report' : `${scorecard?.candidate.examName?.trim() || 'Exam'} · Section-wise full report`}
             </p>
             <h3 className="text-lg font-bold text-[#0c2340] truncate">{studentName}</h3>
             {rollNumber ? (
@@ -48,7 +52,7 @@ export function ElevateXScorecardReportModal({
               <Button
                 size="sm"
                 className="bg-[#1e3a5f] hover:bg-[#16304f]"
-                onClick={() => downloadElevateXScorecardPdf(scorecard, pdfName)}
+                onClick={() => (openLink ? downloadOpenLinkReportPdf(scorecard, pdfName) : downloadElevateXScorecardPdf(scorecard, pdfName))}
               >
                 Download PDF
               </Button>
@@ -67,7 +71,7 @@ export function ElevateXScorecardReportModal({
               {loadError}
             </p>
           ) : scorecard ? (
-            <ElevateXScorecardView scorecard={scorecard} compact />
+            openLink ? <OpenLinkReportView scorecard={scorecard} compact /> : <ElevateXScorecardView scorecard={scorecard} compact />
           ) : (
             <p className="text-sm text-slate-600">No report data.</p>
           )}

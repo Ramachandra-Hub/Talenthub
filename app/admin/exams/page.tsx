@@ -79,6 +79,7 @@ type ExamDetails = {
   published_test_id?: string | null;
   open_link_enabled?: boolean;
   open_link_token?: string | null;
+  open_link_no_camera_token?: string | null;
   open_link_password?: string | null;
   subjects: Subject[];
 };
@@ -157,6 +158,7 @@ export default function AdminExamsPage() {
   const [subjectPage, setSubjectPage] = useState(1);
   const [openLinkEnabled, setOpenLinkEnabled] = useState(false);
   const [openLinkPath, setOpenLinkPath] = useState<string | null>(null);
+  const [openLinkNoCameraPath, setOpenLinkNoCameraPath] = useState<string | null>(null);
   const [openLinkPassword, setOpenLinkPassword] = useState<string | null>(null);
   const pageSize = 100;
 
@@ -304,6 +306,7 @@ export default function AdminExamsPage() {
     setPublishedTestId(exam.published_test_id ?? null);
     setOpenLinkEnabled(Boolean(exam.open_link_enabled));
     setOpenLinkPath(exam.open_link_token ? `/join/${exam.open_link_token}` : null);
+    setOpenLinkNoCameraPath(exam.open_link_no_camera_token ? `/join/${exam.open_link_no_camera_token}` : null);
     setOpenLinkPassword(exam.open_link_password ?? null);
     await loadPublishedSlotState(exam.id);
     setForm({
@@ -536,6 +539,7 @@ export default function AdminExamsPage() {
         takeUrl?: string;
         testId?: string;
         openLinkPath?: string;
+        openLinkNoCameraPath?: string;
         openLinkPassword?: string;
         warnings?: string[];
       };
@@ -545,6 +549,7 @@ export default function AdminExamsPage() {
       if (json.openLinkPath) {
         setOpenLinkEnabled(true);
         setOpenLinkPath(json.openLinkPath);
+        setOpenLinkNoCameraPath(json.openLinkNoCameraPath ?? null);
         setOpenLinkPassword(json.openLinkPassword ?? null);
       }
       if (usesSlotScheduling) {
@@ -911,8 +916,8 @@ export default function AdminExamsPage() {
               <span>
                 <span className="block text-sm font-semibold text-slate-900">Open link</span>
                 <span className="block text-xs text-slate-600 mt-0.5">
-                  Anyone with the link enters name, branch, year, and email, then writes the technical paper:
-                  30 MCQs (2 marks each) and 6 programs, 150 marks, 90 minutes. Joins are saved to an Excel file. No roster upload needed.
+                  Anyone with the link enters name, roll number, branch, year, and email, then writes the technical paper:
+                  25 MCQs (2 marks each) and 8 programs, 150 marks, 90 minutes. Joins and student answers are saved with the report. No roster upload needed.
                 </span>
               </span>
             </label>
@@ -920,7 +925,7 @@ export default function AdminExamsPage() {
             {openLinkPath ? (
               <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 space-y-2">
                 <p className="text-xs font-semibold uppercase tracking-wide text-emerald-800">
-                  Share this open link
+                  Camera required link
                 </p>
                 <p className="text-sm font-mono break-all text-slate-800">
                   {typeof window !== 'undefined'
@@ -932,7 +937,7 @@ export default function AdminExamsPage() {
                     Default password: <strong>{openLinkPassword}</strong>
                   </p>
                 ) : (
-                  <p className="text-xs text-slate-700">Students start with name, branch, year, and email. No shared password.</p>
+                  <p className="text-xs text-slate-700">Students start with name, roll number, branch, year, and email. No shared password.</p>
                 )}
                 <div className="flex flex-wrap gap-2">
                   <Button
@@ -960,6 +965,34 @@ export default function AdminExamsPage() {
                     </Button>
                   ) : null}
                 </div>
+              </div>
+            ) : null}
+
+            {openLinkNoCameraPath ? (
+              <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 space-y-2">
+                <p className="text-xs font-semibold uppercase tracking-wide text-amber-900">
+                  No camera link
+                </p>
+                <p className="text-sm font-mono break-all text-slate-800">
+                  {typeof window !== 'undefined'
+                    ? `${window.location.origin}${openLinkNoCameraPath}`
+                    : openLinkNoCameraPath}
+                </p>
+                <p className="text-xs text-slate-700">
+                  Same exam and the same student details. Use this only for a student who does not have a camera. Start exam opens the paper without camera permission.
+                </p>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    const url = `${window.location.origin}${openLinkNoCameraPath}`;
+                    void navigator.clipboard.writeText(url);
+                    setSuccess('No-camera link copied.');
+                  }}
+                >
+                  Copy no-camera link
+                </Button>
               </div>
             ) : null}
 

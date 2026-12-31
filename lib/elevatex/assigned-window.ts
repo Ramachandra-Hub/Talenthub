@@ -16,8 +16,17 @@ import {
 import { encodeElevateXScorecardAnswers, parseElevateXScorecardFromAnswers } from '@/lib/placement/scorecard-payload';
 import { sanitizeAnswersForPersist } from '@/lib/exam-v2/sanitize-answers';
 import type { PlacementScorecard } from '@/lib/placement/types';
-import { gradeOpenLinkAttempt, readOpenLinkAnswers } from '@/lib/placement/open-link-grade';
+import { cleanOpenLinkAnswers, provisionalOpenLinkScorecard, readOpenLinkAnswers, type OpenLinkAnswerPayload } from '@/lib/placement/open-link-grade';
+import { OPEN_LINK_DRAFT_KEY, OPEN_LINK_GRADING_KEY, enqueueOpenLinkGrading } from '@/lib/elevatex/open-link-grading-queue';
+import { customPaperForAttempt } from '@/lib/exams/custom-open-paper';
+import { openLinkPaperForAttempt } from '@/lib/placement/open-link-paper';
 import { normalizePlacementScorecard } from '@/lib/placement/scorecard-payload';
+import {
+  branchMayRetake,
+  beginRetakeAttempt,
+  keptRetakeFields,
+  retakeBranchesForExam,
+} from '@/lib/elevatex/open-link-retake';
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 /** Time allowed after the duration runs out for retries on weak connections. */
@@ -46,12 +55,53 @@ export type AssignedElevateX = ExamContext & {
   rollNumber: string;
   fullName: string;
   college: string | null;
+  email: string | null;
+  branch: string | null;
+  year: string | null;
   departmentId: string;
   membership: RosterMembership;
   attemptId: string;
   windowOpen: boolean;
+  /** False only for an open-link join made with the no-camera token. */
+  cameraRequired: boolean;
   config: ExamConfig;
+  /** Present only on exams that offer a second attempt to some branches. */
+  retake?: { firstId: string; secondId: string; active: boolean; allowed: boolean };
 };
+
+export type OpenLinkStudentSnapshot = {
+  fullName: string;
+  rollNumber: string;
+  email: string | null;
+  branch: string | null;
+  year: string | null;
+};
+
+function openLinkStudentSnapshot(exam: AssignedElevateX): OpenLinkStudentSnapshot | null {
+  if (exam.config.paper !== 'open-link') return null;
+  return {
+    fullName: exam.fullName,
+    rollNumber: exam.rollNumber,
+    email: exam.email,
+    branch: exam.branch,
+    year: exam.year,
+  };
+}
+
+function candidateFromExam(exam: AssignedElevateX, extra?: Partial<PlacementScorecard['candidate']>): PlacementScorecard['candidate'] {
+  return {
+    startedAt: extra?.startedAt ?? new Date().toISOString(),
+    seed: extra?.seed ?? exam.attemptId,
+    technicalFormat: extra?.technicalFormat ?? 'mcq',
+    ...extra,
+    fullName: exam.fullName,
+    hallTicket: exam.rollNumber,
+    departmentId: exam.departmentId,
+    email: exam.email ?? extra?.email ?? null,
+    branch: exam.branch ?? extra?.branch ?? null,
+    year: exam.year ?? extra?.year ?? null,
+  };
+}
 
 const cache = createSharedTtlCache<ExamContext | null>({
   ttlMs: process.env.NODE_ENV === 'test' ? 0 : 5_000,
@@ -71,7 +121,13 @@ async function loadContext(scheduleId: string): Promise<ExamContext | null> {
   let topic = request.topic;
   if (!parseElevateXExamConfig(topic)) {
     const latest = await prisma.facultyExamRequest.findFirst({
-      where: { testType: ELEVATEX_BUILDER_TEST_TYPE_ID, status: 'approved', publishedTestId: { not: null } },
+      where: {
+        testType: ELEVATEX_BUILDER_TEST_TYPE_ID,
+        status: 'approved',
+        publishedTestId: { not: null },
+        // An uploaded open-link paper belongs to its own exam only.
+        NOT: { topic: { contains: '"customPaper":' } },
+      },
       orderBy: { createdAt: 'desc' },
       select: { topic: true },
     });
@@ -108,34 +164,83 @@ function windowIsOpen(s: ExamContext['schedule'], now = Date.now()) {
   return s.status === 'live' && (!s.startsAt || s.startsAt.getTime() <= now) && (!s.endsAt || s.endsAt.getTime() > now);
 }
 
+function retakeAttemptId(requestId: string, round: number, userId: string): string {
+  return elevateXAttemptId(`${requestId}:retake`, round, userId);
+}
+
 /** Resolve this student's exam using roster membership alone. */
-export async function resolveAssignedElevateX(userId: string, scheduleId: string): Promise<AssignedElevateX | null> {
+export async function resolveAssignedElevateX(
+  userId: string,
+  scheduleId: string,
+  opts: { startRetake?: boolean } = {},
+): Promise<AssignedElevateX | null> {
   if (!UUID.test(scheduleId)) return null;
   const ctx = await cache.get(scheduleId.toLowerCase(), () => loadContext(scheduleId));
   if (!ctx) return null;
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: { rollNumber: true, email: true, fullName: true, branch: true, college: true },
+    select: { rollNumber: true, email: true, fullName: true, branch: true, college: true, academicYear: true },
   });
   if (user && !rosterRoll(user.rollNumber)) user.rollNumber = rollNumberFromUser(user.email ?? '') || null;
-  const rollNumber = rosterRoll(user?.rollNumber);
-  if (!user || !rollNumber) return null;
+  const loginRoll = rosterRoll(user?.rollNumber);
+  if (!user || !loginRoll) return null;
+  const openLink = await findOpenLinkMembership(userId, ctx.requestId);
   const membership =
-    (await findRosterMembership(user.rollNumber ?? rollNumber, ctx.requestId)) ??
-    (await findOpenLinkMembership(userId, ctx.requestId));
+    (await findRosterMembership(user.rollNumber ?? loginRoll, ctx.requestId)) ??
+    openLink;
   if (!membership) return null;
   const departmentId = placementDepartmentIdFromBranch(membership.department || user.branch);
+  const collegeRoll = openLink?.hallTicket?.trim() ? rosterRoll(openLink.hallTicket) : '';
+  const rollNumber = collegeRoll || loginRoll;
+  let attemptId = elevateXAttemptId(ctx.requestId, ctx.schedule.attemptRound, userId);
+  let config = ctx.configFor(departmentId);
+  let retake: AssignedElevateX['retake'];
+  if (openLink && config.paper === 'open-link' && retakeBranchesForExam(openLink.examId)) {
+    const firstId = attemptId;
+    const secondId = retakeAttemptId(ctx.requestId, ctx.schedule.attemptRound, userId);
+    const rows = await prisma.testAttempt.findMany({
+      where: { id: { in: [firstId, secondId] } },
+      select: { id: true, status: true, startedAt: true, createdAt: true, completedAt: true, answers: true },
+    });
+    const first = rows.find((r) => r.id === firstId);
+    const second = rows.find((r) => r.id === secondId);
+    let allowed = false;
+    if (!second && first && !openLink.closed && windowIsOpen(ctx.schedule)) {
+      const answers = asObject(first.answers);
+      const done = first.completedAt != null || first.status === 'completed' || first.status === 'submitted';
+      const ends = (first.startedAt ?? first.createdAt).getTime() + config.examDurationSec * 1000 + ELEVATEX_SUBMIT_GRACE_MS;
+      // A report the server closed early can still be replaced by the student's own submission.
+      const settled = done && !(answers.__autoClosed === true && Date.now() <= ends);
+      const branch = (asObject(answers.__openLinkStudent).branch as string | null | undefined) || openLink.branch;
+      allowed = settled && branchMayRetake(openLink.examId, branch);
+    }
+    const active = Boolean(second) || (allowed && opts.startRetake === true);
+    if (active) attemptId = secondId;
+    retake = { firstId, secondId, active, allowed };
+  }
+  if (config.customPaper) {
+    const paper = customPaperForAttempt(config.mcqQuestions, config.programmingProblems, config.customPaper, attemptId);
+    config = { ...config, mcqQuestions: paper.mcqs, programmingProblems: paper.programs };
+  } else if (config.jumblePerStudent) {
+    const paper = openLinkPaperForAttempt(config.mcqQuestions, config.programmingProblems, attemptId);
+    config = { ...config, mcqQuestions: paper.mcqs, programmingProblems: paper.programs };
+  }
   return {
     ...ctx,
     userId,
     rollNumber,
     fullName: membership.studentName?.trim() || user.fullName?.trim() || rollNumber,
     college: user.college,
+    email: openLink?.email?.trim() || null,
+    branch: openLink?.branch || membership.department || user.branch,
+    year: openLink?.year || membership.year || user.academicYear,
     departmentId,
     membership,
-    attemptId: elevateXAttemptId(ctx.requestId, ctx.schedule.attemptRound, userId),
-    windowOpen: windowIsOpen(ctx.schedule),
-    config: ctx.configFor(departmentId),
+    attemptId,
+    windowOpen: !openLink?.closed && windowIsOpen(ctx.schedule),
+    cameraRequired: openLink ? openLink.cameraRequired !== false : true,
+    config,
+    ...(retake ? { retake } : {}),
   };
 }
 
@@ -218,8 +323,42 @@ function cleanProctor(raw: unknown) {
 /** Idempotent: concurrent starts land on the same row. */
 export async function startElevateXAttempt(exam: AssignedElevateX): Promise<ElevateXAttemptState | null> {
   const existing = await findElevateXAttempt(exam);
-  if (existing || !exam.windowOpen) return existing;
+  if (existing) {
+    const snapshot = openLinkStudentSnapshot(exam);
+    if (snapshot && !existing.completed && existing.answers.__openLinkStudent == null) {
+      await prisma.testAttempt.updateMany({
+        where: { id: existing.id, completedAt: null },
+        data: { answers: json({ ...existing.answers, __openLinkStudent: snapshot }) },
+      });
+      return findElevateXAttempt(exam);
+    }
+    return existing;
+  }
+  if (!exam.windowOpen) return existing;
   const now = new Date();
+  if (exam.retake) {
+    if (exam.retake.active) {
+      await beginRetakeAttempt(
+        exam.retake.firstId,
+        exam.attemptId,
+        {
+          testTitle: titleFor(exam),
+          startedAt: now,
+          createdAt: now,
+          scheduleId: exam.schedule.id,
+          attemptRound: exam.schedule.attemptRound + 1,
+        },
+        {
+          __placement: { globalTimeLeftSec: exam.config.examDurationSec, currentSectionIndex: 0, partialScorePercent: 0 },
+          __openLinkStudent: openLinkStudentSnapshot(exam),
+          [OPEN_LINK_DRAFT_KEY]: { mcqAnswers: {}, coding: {} },
+        },
+      );
+      return findElevateXAttempt(exam);
+    }
+    // A request that began before the second attempt started must not recreate the first.
+    if (await prisma.testAttempt.findUnique({ where: { id: exam.retake.secondId }, select: { id: true } })) return null;
+  }
   await prisma.testAttempt.createMany({
     skipDuplicates: true,
     data: [
@@ -238,6 +377,9 @@ export async function startElevateXAttempt(exam: AssignedElevateX): Promise<Elev
         attemptRound: exam.schedule.attemptRound,
         answers: json({
           __placement: { globalTimeLeftSec: exam.config.examDurationSec, currentSectionIndex: 0, partialScorePercent: 0 },
+          ...(openLinkStudentSnapshot(exam)
+            ? { __openLinkStudent: openLinkStudentSnapshot(exam), [OPEN_LINK_DRAFT_KEY]: { mcqAnswers: {}, coding: {} } }
+            : {}),
         }),
       },
     ],
@@ -250,14 +392,37 @@ const elapsed = (exam: AssignedElevateX, a: ElevateXAttemptState) =>
 
 export async function saveElevateXProgress(
   exam: AssignedElevateX,
-  body: { scorePercent?: unknown; currentSectionIndex?: unknown; proctor?: unknown },
+  body: { scorePercent?: unknown; currentSectionIndex?: unknown; proctor?: unknown; openLink?: unknown },
 ): Promise<ElevateXAttemptState | null> {
   const attempt = await findElevateXAttempt(exam);
   if (!attempt || attempt.completed) return attempt;
   if (!canFinishElevateX(exam, attempt)) return attempt;
-  const score = pct(body.scorePercent);
+  let score = pct(body.scorePercent);
   const spent = elapsed(exam, attempt);
   const proctor = cleanProctor(body.proctor);
+  const incomingDraft = exam.config.paper === 'open-link' ? readOpenLinkAnswers(body.openLink) : null;
+  const draft = incomingDraft
+    ? cleanOpenLinkAnswers(exam.config.mcqQuestions, exam.config.programmingProblems, incomingDraft, exam.attemptId, exam.config.customPaper)
+    : attempt.answers[OPEN_LINK_DRAFT_KEY];
+  let liveMarks: { earnedMarks: number; totalMarks: number; answered: number; programs: number } | null = null;
+  if (exam.config.paper === 'open-link') {
+    // The browser has no answer key, so the live score comes from the saved answers.
+    const live = provisionalOpenLinkScorecard({
+      candidate: candidateFromExam(exam),
+      questions: exam.config.mcqQuestions,
+      problems: exam.config.programmingProblems,
+      answers: readOpenLinkAnswers(draft) ?? {},
+      startedAt: attempt.startedAt.toISOString(),
+      custom: exam.config.customPaper,
+    });
+    score = pct(live.card.percentage);
+    liveMarks = {
+      earnedMarks: live.card.earnedMarks,
+      totalMarks: live.card.totalMarks,
+      answered: Object.keys(live.answers.mcqAnswers).length,
+      programs: Object.keys(live.answers.coding).length,
+    };
+  }
   await prisma.testAttempt.updateMany({
     where: { id: attempt.id, completedAt: null, status: 'in_progress' },
     data: {
@@ -267,12 +432,16 @@ export async function saveElevateXProgress(
       proctorFlags: proctor.violationCount,
       proctorMetadata: { proctor_session_id: proctor.sessionId || null, proctor_violations: proctor.violationCount },
       answers: json({
+        ...keptRetakeFields(attempt.answers),
         __placement: {
           globalTimeLeftSec: Math.max(0, exam.config.examDurationSec - spent),
           currentSectionIndex: Math.floor(num(body.currentSectionIndex, 0, 20)),
           partialScorePercent: score,
+          ...(liveMarks ?? {}),
         },
         __proctor: proctor,
+        ...(openLinkStudentSnapshot(exam) ? { __openLinkStudent: openLinkStudentSnapshot(exam) } : {}),
+        ...(draft ? { [OPEN_LINK_DRAFT_KEY]: draft } : {}),
       }),
     },
   });
@@ -289,28 +458,28 @@ export async function submitElevateXAttempt(
 ): Promise<SubmitOutcome> {
   const incoming = asObject(body.answers);
   let card = parseElevateXScorecardFromAnswers(incoming);
-  const openLinkAnswers = exam.config.paper === 'open-link' ? readOpenLinkAnswers(incoming.__openLink) : null;
-  if (openLinkAnswers) {
-    card = await gradeOpenLinkAttempt({
+  let pendingGrading: OpenLinkAnswerPayload | null = null;
+  if (exam.config.paper === 'open-link') {
+    const given =
+      readOpenLinkAnswers(incoming.__openLink) ??
+      readOpenLinkAnswers((await findElevateXAttempt(exam))?.answers[OPEN_LINK_DRAFT_KEY]);
+    // Open-link marks always come from the server, never from the browser's scorecard.
+    const { customPaper: _ignored, ...claimed } = card?.candidate ?? ({} as PlacementScorecard['candidate']);
+    const graded = provisionalOpenLinkScorecard({
       candidate: {
-        ...(card?.candidate ?? {
-          fullName: exam.fullName,
-          hallTicket: exam.rollNumber,
-          departmentId: exam.departmentId,
-          startedAt: new Date().toISOString(),
-          seed: exam.attemptId,
-          technicalFormat: 'mcq',
-        }),
-        fullName: exam.fullName,
-        hallTicket: exam.rollNumber,
-        departmentId: exam.departmentId,
+        ...candidateFromExam(exam, claimed),
+        seed: exam.attemptId,
+        examName: exam.title,
         openLinkPaper: true,
       },
       questions: exam.config.mcqQuestions,
       problems: exam.config.programmingProblems,
-      answers: openLinkAnswers,
-      startedAt: card?.startedAt ?? new Date().toISOString(),
+      answers: given ?? {},
+      startedAt: new Date().toISOString(),
+      custom: exam.config.customPaper,
     });
+    card = graded.card;
+    if (graded.needsGrading) pendingGrading = graded.answers;
   }
   if (!card || !Array.isArray(card.sections) || !card.candidate || typeof card.percentage !== 'number') {
     return { ok: false, status: 400, error: 'Your answers could not be read. Please try submitting again.' };
@@ -336,20 +505,22 @@ export async function submitElevateXAttempt(
     completedAt: now.toISOString(),
     totalElapsedSec: spent,
     candidate: {
-      ...card.candidate,
-      fullName: exam.fullName,
-      hallTicket: exam.rollNumber,
-      departmentId: exam.departmentId,
+      ...candidateFromExam(exam, card.candidate),
       scheduleId: exam.schedule.id,
       startedAt: attempt.startedAt.toISOString(),
     },
   };
+  const studentSnapshot = openLinkStudentSnapshot(exam);
   const suffix = proctor.autoSubmitted ? ' (auto-submit)' : body.reason === 'timeout' ? ' (time up)' : '';
-  const updated = await prisma.testAttempt.updateMany({
-    where: attempt.autoClosed
-      ? { id: attempt.id, answers: { path: ['__autoClosed'], equals: true } }
-      : { id: attempt.id, completedAt: null },
-    data: {
+  const where: Prisma.TestAttemptWhereInput = attempt.autoClosed
+    ? { id: attempt.id, answers: { path: ['__autoClosed'], equals: true } }
+    : { id: attempt.id, completedAt: null };
+  const answers = sanitizeAnswersForPersist({
+    ...encodeElevateXScorecardAnswers(scorecard, { __proctor: proctor }),
+    ...(studentSnapshot ? { __openLinkStudent: studentSnapshot } : {}),
+    ...(pendingGrading ? { [OPEN_LINK_GRADING_KEY]: pendingGrading } : {}),
+  });
+  const data = {
       testTitle: titleFor(exam, suffix),
       status: 'completed',
       completedAt: now,
@@ -363,9 +534,12 @@ export async function submitElevateXAttempt(
         proctor_violations: proctor.violationCount,
         proctor_auto_submit: proctor.autoSubmitted,
       },
-      answers: json(sanitizeAnswersForPersist(encodeElevateXScorecardAnswers(scorecard, { __proctor: proctor }))),
-    },
+  };
+  const updated = await prisma.testAttempt.updateMany({
+    where,
+    data: { ...data, answers: json({ ...answers, ...keptRetakeFields(attempt.answers) }) },
   });
+  if (pendingGrading && updated.count > 0) enqueueOpenLinkGrading(attempt.id);
   return { ok: true, attemptId: attempt.id, alreadyCompleted: updated.count === 0 };
 }
 

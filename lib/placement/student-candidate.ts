@@ -36,6 +36,9 @@ export type StudentElevateXProfile = {
   departmentId: string;
   departmentName: string;
   collegeName: string | null;
+  email?: string | null;
+  branch?: string | null;
+  year?: string | null;
 };
 
 export function studentElevateXProfileFromAuth(
@@ -80,6 +83,9 @@ export function buildElevateXCandidateFromStudent(
     hallTicket: profile.hallTicket,
     departmentId: profile.departmentId,
     collegeName: profile.collegeName,
+    email: profile.email ?? null,
+    branch: profile.branch ?? null,
+    year: profile.year ?? null,
     examName: PLACEMENT_EXAM_NAME,
     technicalFormat: options.technicalFormat,
     enabledSections: options.enabledSections,

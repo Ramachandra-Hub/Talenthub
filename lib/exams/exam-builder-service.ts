@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/prisma';
+import { newOpenLinkToken } from '@/lib/exams/open-exam-link';
 import type {
   ExamDetailsDto,
   ExamSubjectSelection,
@@ -182,6 +183,14 @@ export async function getExamDetails(examId: string): Promise<ExamDetailsDto | n
     },
   });
   if (!exam) return null;
+  let noCameraToken = exam.openLinkNoCameraToken;
+  if (exam.openLinkEnabled && exam.status === 'published' && exam.openLinkToken && !noCameraToken) {
+    noCameraToken = newOpenLinkToken();
+    await prisma.exam.update({
+      where: { id: exam.id },
+      data: { openLinkNoCameraToken: noCameraToken },
+    });
+  }
   return {
     id: exam.id,
     title: exam.title,
@@ -199,6 +208,7 @@ export async function getExamDetails(examId: string): Promise<ExamDetailsDto | n
     published_test_id: exam.publishedTestId,
     open_link_enabled: exam.openLinkEnabled,
     open_link_token: exam.openLinkToken,
+    open_link_no_camera_token: noCameraToken,
     open_link_password: exam.openLinkPassword,
     subjects: exam.subjects.map((x) => {
       const isProgramming = isProgrammingLanguageSubject({

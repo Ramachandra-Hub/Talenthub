@@ -1,8 +1,11 @@
 import { createHash, randomBytes } from 'crypto';
 import { ACADEMIC_YEARS, DEPARTMENTS } from '@/lib/college-brand';
+import { validateRollNumber } from '@/lib/college-auth';
+import { normalizeRoll } from '@/lib/exam-schedule-slots';
 
 export type OpenLinkGuestInput = {
   fullName: string;
+  rollNumber: string;
   branch: string;
   year: string;
   email: string;
@@ -12,9 +15,15 @@ export function normalizeGuestEmail(value: string): string {
   return value.trim().toLowerCase();
 }
 
+export function normalizeGuestRoll(value: string): string {
+  return normalizeRoll(value);
+}
+
 export function validateOpenLinkGuest(input: OpenLinkGuestInput): string | null {
   const name = input.fullName.trim();
   if (name.length < 2 || name.length > 80) return 'Enter your full name.';
+  const rollError = validateRollNumber(input.rollNumber);
+  if (rollError) return rollError;
   if (!DEPARTMENTS.includes(input.branch as (typeof DEPARTMENTS)[number])) return 'Choose your branch.';
   if (!ACADEMIC_YEARS.includes(input.year as (typeof ACADEMIC_YEARS)[number])) return 'Choose your year.';
   const email = normalizeGuestEmail(input.email);
@@ -22,7 +31,7 @@ export function validateOpenLinkGuest(input: OpenLinkGuestInput): string | null 
   return null;
 }
 
-/** Stable roll used only for this open-link identity. Letters and digits only. */
+/** Stable login roll for this open-link identity. The college roll is stored separately. */
 export function guestRollForEmail(email: string): string {
   const hash = createHash('sha256').update(normalizeGuestEmail(email)).digest('hex').slice(0, 12).toUpperCase();
   return `OL${hash}`;

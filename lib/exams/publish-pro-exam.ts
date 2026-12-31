@@ -46,6 +46,8 @@ export type PublishProExamInput = {
   questionsPerSubject?: number;
   codingProblemsPerSubject?: number;
   openLinkEnabled?: boolean;
+  /** Reserved join tokens. Random ones are made when this is left out. */
+  openLinkTokens?: { camera: string; noCamera: string };
 };
 
 export type PublishProExamResult = {
@@ -54,6 +56,7 @@ export type PublishProExamResult = {
   scheduleId?: string;
   takeUrl?: string;
   openLinkPath?: string;
+  openLinkNoCameraPath?: string;
   openLinkPassword?: string;
   warnings: string[];
 };
@@ -124,6 +127,19 @@ export async function publishProExam(
     throw new Error('Choose a primary department or department group.');
   }
 
+  const reserved = openLinkEnabledEarly ? input.openLinkTokens : undefined;
+  if (reserved) {
+    const tokens = [reserved.camera, reserved.noCamera];
+    if (tokens[0] === tokens[1] || !tokens.every((t) => /^[0-9a-f]{32}$/.test(t))) {
+      throw new Error('Reserved open-link tokens must be two different 32-character hex values.');
+    }
+    const taken = await prisma.exam.findFirst({
+      where: { OR: [{ openLinkToken: { in: tokens } }, { openLinkNoCameraToken: { in: tokens } }] },
+      select: { id: true },
+    });
+    if (taken) throw new Error('These open-link tokens are already in use.');
+  }
+
   const existing = await prisma.exam.findUnique({
     where: { id: input.examId },
     select: { facultyExamRequestId: true, publishedTestId: true },
@@ -175,10 +191,11 @@ export async function publishProExam(
     const durationMinutes = OPEN_LINK_DURATION_MINUTES;
     const config = mergeElevateXExamConfig({
       enabledSections: ['technical', 'programming'],
-      programmingProblems: openLinkCodingProblems(),
+      programmingProblems: openLinkCodingProblems(input.examId),
       programmingDefaultLanguage: 'c',
       paper: 'open-link',
       paperSeed: input.examId,
+      jumblePerStudent: true,
       mcqQuestions: buildOpenLinkMcqs(input.examId),
       durationSec: durationMinutes * 60,
       programmingProblemCount: OPEN_LINK_CODING_COUNT,
@@ -312,7 +329,8 @@ export async function publishProExam(
     }
   }
 
-  const openLinkToken = openLinkEnabled ? newOpenLinkToken() : null;
+  const openLinkToken = openLinkEnabled ? reserved?.camera ?? newOpenLinkToken() : null;
+  const openLinkNoCameraToken = openLinkEnabled ? reserved?.noCamera ?? newOpenLinkToken() : null;
   const openLinkPassword = null;
 
   await prisma.exam.update({
@@ -323,6 +341,7 @@ export async function publishProExam(
       publishedTestId: created.testId ?? null,
       openLinkEnabled,
       openLinkToken,
+      openLinkNoCameraToken,
       openLinkPassword,
       ...(openLinkEnabled
         ? { duration: OPEN_LINK_DURATION_MINUTES, totalMarks: 150, passingMarks: 0 }
@@ -342,6 +361,7 @@ export async function publishProExam(
     scheduleId,
     takeUrl,
     openLinkPath: openLinkToken ? openJoinPath(openLinkToken) : undefined,
+    openLinkNoCameraPath: openLinkNoCameraToken ? openJoinPath(openLinkNoCameraToken) : undefined,
     openLinkPassword: undefined,
     warnings,
   };

@@ -123,8 +123,8 @@ function rowFromParts(input: {
     roll_number: roll,
     student_name:
       scorecard?.candidate.fullName?.trim() || input.fullName?.trim() || input.email || 'Student',
-    email: input.email,
-    branch: input.branch,
+    email: scorecard?.candidate.email?.trim() || input.email,
+    branch: scorecard?.candidate.branch?.trim() || input.branch,
     overall_score: scorecard ? scorecard.percentage : input.score,
     earned_marks: scorecard?.earnedMarks ?? 0,
     total_marks: scorecard?.totalMarks ?? 100,

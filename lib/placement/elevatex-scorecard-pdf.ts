@@ -26,28 +26,31 @@ export function buildElevateXScorecardPdfDoc(scorecard: PlacementScorecard): jsP
   doc.setFontSize(10);
   doc.text(scorecard.candidate.collegeName ?? 'Campus Assessment', 14, 26);
   doc.text(`${scorecard.candidate.fullName} · ${hall} · ${dept?.name ?? 'Department'}`, 14, 32);
-  if (scorecard.candidate.email) {
-    doc.text(`Email: ${scorecard.candidate.email}`, 14, 38);
+  const extraDetails = [scorecard.candidate.email, scorecard.candidate.branch, scorecard.candidate.year]
+    .map((value) => value?.trim())
+    .filter((value): value is string => Boolean(value));
+  if (extraDetails.length) {
+    doc.text(extraDetails.join(' · '), 14, 38);
   }
   doc.text(
     `Completed ${new Date(scorecard.completedAt).toLocaleString()} · ${formatHms(scorecard.totalElapsedSec)}`,
     14,
-    scorecard.candidate.email ? 44 : 38,
+    extraDetails.length ? 44 : 38,
   );
 
   doc.setFontSize(12);
   doc.text(
     `Percentage of marks acquired: ${formatScorePercentLabel(scorecard.percentage)}`,
     14,
-    scorecard.candidate.email ? 54 : 48,
+    extraDetails.length ? 54 : 48,
   );
   doc.setFontSize(10);
   doc.text(
     `${scorecard.earnedMarks} / ${scorecard.totalMarks} marks · Readiness: ${scorecard.placementReadiness}`,
     14,
-    scorecard.candidate.email ? 60 : 54,
+    extraDetails.length ? 60 : 54,
   );
-  const detailY = scorecard.candidate.email ? 66 : 60;
+  const detailY = extraDetails.length ? 66 : 60;
   if (scorecard.reportKind === 'exam') {
     doc.text('Subject scores follow Exam Builder selections. Coding uses nine-parameter deep analysis.', 14, detailY);
   } else {
@@ -75,6 +78,51 @@ export function buildElevateXScorecardPdfDoc(scorecard: PlacementScorecard): jsP
 
   let y = (doc as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 120;
   y += 10;
+
+  if (scorecard.mcqReviews?.length) {
+    doc.setFontSize(11);
+    doc.text('Multiple-choice answers written by the student', 14, y);
+    y += 4;
+    autoTable(doc, {
+      startY: y,
+      head: [['#', 'Question', 'Student answer', 'Correct answer', 'Marks']],
+      body: scorecard.mcqReviews.map((row) => [
+        String(row.position),
+        row.question,
+        row.studentAnswer
+          ? `${row.studentAnswer}${row.studentAnswerText ? ` · ${row.studentAnswerText}` : ''}`
+          : 'Not answered',
+        `${row.correctAnswer}${row.correctAnswerText ? ` · ${row.correctAnswerText}` : ''}`,
+        `${row.earned} / ${row.marks}`,
+      ]),
+      styles: { fontSize: 7, cellWidth: 'wrap' },
+      columnStyles: { 1: { cellWidth: 70 } },
+    });
+    y = (doc as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y + 40;
+    y += 10;
+  }
+
+  if (scorecard.problemResults?.length) {
+    doc.setFontSize(11);
+    doc.text('Programs written by the student', 14, y);
+    y += 4;
+    autoTable(doc, {
+      startY: y,
+      head: [['#', 'Program', 'Language', 'Tests', 'Marks', 'Answer written by the student']],
+      body: scorecard.problemResults.map((row) => [
+        String(row.position),
+        row.title,
+        row.language || '—',
+        `${row.passedTests}/${row.totalTests || '—'}`,
+        `${row.earned} / ${row.marks}`,
+        row.sourceCode?.trim() || 'No program submitted.',
+      ]),
+      styles: { fontSize: 7, cellWidth: 'wrap', overflow: 'linebreak' },
+      columnStyles: { 5: { cellWidth: 70 } },
+    });
+    y = (doc as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y + 40;
+    y += 10;
+  }
 
   if (scorecard.codingAnalysis) {
     doc.setFontSize(11);

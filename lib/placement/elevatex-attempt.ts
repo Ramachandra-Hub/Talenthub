@@ -4,7 +4,43 @@ import type { ProgrammingProblem } from '@/lib/coding/sample-problems';
 import { defaultTechnicalFormatForDepartment, findDepartment } from '@/lib/placement/config';
 import { buildElevateXCandidateFromStudent, type StudentElevateXProfile } from '@/lib/placement/student-candidate';
 import { buildPlacementSession, loadAttemptDraft, repairPlacementSession, syncSessionTimer } from '@/lib/placement/session';
-import type { PlacementSectionId, PlacementSession, PlacementTechnicalFormat } from '@/lib/placement/types';
+import type {
+  PlacementCodingSubmission,
+  PlacementMcqAnswerMap,
+  PlacementSectionId,
+  PlacementSession,
+  PlacementTechnicalFormat,
+} from '@/lib/placement/types';
+
+export type SavedOpenLinkAnswers = {
+  mcqAnswers?: PlacementMcqAnswerMap;
+  coding?: Record<string, PlacementCodingSubmission>;
+};
+
+/** The answers of an open-link session in the shape the server stores and grades. */
+export function openLinkAnswersFromSession(session: PlacementSession): Required<SavedOpenLinkAnswers> | null {
+  if (!session.candidate.openLinkPaper && !session.fixedMcqs?.length) return null;
+  const technical = session.sectionStates.technical;
+  const programming = session.sectionStates.programming;
+  return {
+    mcqAnswers: technical?.kind === 'technical' ? technical.mcq?.answers ?? {} : {},
+    coding: programming?.kind === 'coding' ? programming.submissions : {},
+  };
+}
+
+function restoreSavedAnswers(session: PlacementSession, saved: SavedOpenLinkAnswers | undefined): PlacementSession {
+  if (!saved) return session;
+  const states = { ...session.sectionStates };
+  const technical = states.technical;
+  if (technical?.kind === 'technical' && technical.mcq && saved.mcqAnswers) {
+    states.technical = { ...technical, mcq: { ...technical.mcq, answers: { ...saved.mcqAnswers } } };
+  }
+  const programming = states.programming;
+  if (programming?.kind === 'coding' && saved.coding) {
+    states.programming = { ...programming, submissions: { ...saved.coding } };
+  }
+  return { ...session, sectionStates: states };
+}
 import { fetchSubmitWithRetry, fetchWithTimeout } from '@/lib/submit-with-retry';
 
 export type ElevateXAttemptStatus = {
@@ -18,7 +54,16 @@ export type ElevateXAttemptStatus = {
   /** True when the status API could not be reached — do not allow a new attempt. */
   statusError?: boolean;
   signedOut?: boolean;
-  candidate?: { userId: string; fullName: string; hallTicket: string; collegeName: string | null; examTitle: string };
+  candidate?: {
+    userId: string;
+    fullName: string;
+    hallTicket: string;
+    collegeName: string | null;
+    email?: string | null;
+    branch?: string | null;
+    year?: string | null;
+    examTitle: string;
+  };
   proctor?: { sessionId: string; autoSubmitted: boolean; violations: Array<{ type: string; at: string }> };
   /** Server-resolved from admin config (students cannot override). */
   technicalFormat?: PlacementTechnicalFormat;
@@ -30,7 +75,14 @@ export type ElevateXAttemptStatus = {
   programmingProblems?: ProgrammingProblem[];
   mcqQuestions?: import('@/lib/types').Question[];
   openLinkPaper?: boolean;
+  /** Answers autosaved on the server, used when this device has no draft. */
+  savedAnswers?: SavedOpenLinkAnswers;
+  customPaper?: import('@/lib/exams/custom-open-paper').CustomPaperMeta;
+  /** False only when this student joined with the no-camera open link. */
+  cameraRequired?: boolean;
   departmentId?: string;
+  /** Present only on exams that offer some branches a second attempt. */
+  retake?: 'available' | 'used' | 'none';
 };
 
 export function getElevateXTestId(): string {
@@ -71,9 +123,9 @@ export async function fetchElevateXAttemptStatus(): Promise<ElevateXAttemptStatu
   }
 }
 
-export async function startElevateXAttempt(): Promise<ElevateXAttemptStatus> {
+export async function startElevateXAttempt(retake = false): Promise<ElevateXAttemptStatus> {
   try {
-    return await statusFrom(await fetchSubmitWithRetry(() => postAttempt({ action: 'start' }), retry));
+    return await statusFrom(await fetchSubmitWithRetry(() => postAttempt({ action: 'start', ...(retake ? { retake: true } : {}) }), retry));
   } catch {
     return { completed: false, statusError: true };
   }
@@ -84,10 +136,11 @@ export async function saveElevateXProgress(payload: {
   scorePercent: number;
   currentSectionIndex: number;
   proctor: Record<string, unknown>;
-}): Promise<{ completed?: boolean }> {
+  openLink?: SavedOpenLinkAnswers;
+}): Promise<{ completed?: boolean; saved?: boolean }> {
   try {
     const res = await postAttempt({ action: 'progress', ...payload }, 15_000);
-    return res.ok ? ((await res.json()) as { completed?: boolean }) : {};
+    return res.ok ? ((await res.json()) as { completed?: boolean; saved?: boolean }) : {};
   } catch {
     return {};
   }
@@ -140,6 +193,9 @@ export function profileFromStatus(status: ElevateXAttemptStatus): StudentElevate
     departmentId,
     departmentName: findDepartment(departmentId)?.name ?? 'Computer Science Engineering',
     collegeName: status.candidate.collegeName?.trim() || COLLEGE.shortName,
+    email: status.candidate.email ?? null,
+    branch: status.candidate.branch ?? null,
+    year: status.candidate.year ?? null,
   };
 }
 
@@ -164,6 +220,11 @@ export function sessionFromStatus(status: ElevateXAttemptStatus): PlacementSessi
         activeSectionIds: status.enabledSections?.length ? status.enabledSections : draft.activeSectionIds,
         candidate: {
           ...draft.candidate,
+          fullName: status.candidate?.fullName ?? draft.candidate.fullName,
+          hallTicket: status.candidate?.hallTicket ?? draft.candidate.hallTicket,
+          email: status.candidate?.email ?? draft.candidate.email,
+          branch: status.candidate?.branch ?? draft.candidate.branch,
+          year: status.candidate?.year ?? draft.candidate.year,
           scheduleId,
           startedAt,
           technicalFormat: format,
@@ -172,6 +233,7 @@ export function sessionFromStatus(status: ElevateXAttemptStatus): PlacementSessi
           examDurationSec: status.examDurationSec ?? draft.candidate.examDurationSec,
           programmingDefaultLanguage: status.programmingDefaultLanguage ?? draft.candidate.programmingDefaultLanguage,
           openLinkPaper: status.openLinkPaper ?? draft.candidate.openLinkPaper,
+          customPaper: status.customPaper ?? draft.candidate.customPaper,
         },
       }),
     );
@@ -185,15 +247,22 @@ export function sessionFromStatus(status: ElevateXAttemptStatus): PlacementSessi
     programmingDefaultLanguage: status.programmingDefaultLanguage ?? 'c',
   });
   if (status.openLinkPaper) candidate.openLinkPaper = true;
+  if (status.customPaper) {
+    candidate.customPaper = status.customPaper;
+    candidate.examName = status.candidate?.examTitle;
+  }
   // The same attempt always rebuilds the same questions.
   Object.assign(candidate, { scheduleId, startedAt, seed: status.attemptId, attemptId: status.attemptId });
   return syncSessionTimer(
-    buildPlacementSession(candidate, {
-      enabledSections: status.enabledSections,
-      examDurationSec: status.examDurationSec,
-      programmingProblems: problems,
-      fixedMcqs: status.mcqQuestions,
-      programmingCount: problems.length || undefined,
-    }),
+    restoreSavedAnswers(
+      buildPlacementSession(candidate, {
+        enabledSections: status.enabledSections,
+        examDurationSec: status.examDurationSec,
+        programmingProblems: problems,
+        fixedMcqs: status.mcqQuestions,
+        programmingCount: problems.length || undefined,
+      }),
+      status.openLinkPaper ? status.savedAnswers : undefined,
+    ),
   );
 }

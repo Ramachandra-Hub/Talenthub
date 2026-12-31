@@ -60,7 +60,9 @@ export function ElevateXScorecardView({ scorecard, compact, className }: Elevate
                   {' '}
                   · <span>{scorecard.candidate.email}</span>
                 </>
-              ) : null}{' '}
+              ) : null}
+              {scorecard.candidate.branch ? <> · {scorecard.candidate.branch}</> : null}
+              {scorecard.candidate.year ? <> · {scorecard.candidate.year}</> : null}{' '}
               · {dept?.name ?? 'Custom department'}
             </p>
             <p className="text-xs text-slate-500 mt-1">
@@ -172,6 +174,34 @@ export function ElevateXScorecardView({ scorecard, compact, className }: Elevate
         </div>
       </Card>
 
+      {scorecard.mcqReviews && scorecard.mcqReviews.length > 0 ? (
+        <Card className={cn('shadow-md border-slate-200', compact ? 'p-4' : 'p-6')}>
+          <h3 className="text-lg font-bold text-slate-900 mb-4">Multiple-choice answers</h3>
+          <div className="space-y-3">
+            {scorecard.mcqReviews.map((row) => (
+              <div key={row.position} className="rounded-lg border border-slate-200 p-4 bg-white">
+                <p className="font-semibold text-slate-900 whitespace-pre-wrap">
+                  {row.position}. {row.question}
+                </p>
+                <p className="mt-2 text-sm text-slate-700">
+                  Student answer:{' '}
+                  {row.studentAnswer
+                    ? `${row.studentAnswer}${row.studentAnswerText ? ` · ${row.studentAnswerText}` : ''}`
+                    : 'Not answered'}
+                </p>
+                <p className="text-sm text-slate-700">
+                  Correct answer: {row.correctAnswer}
+                  {row.correctAnswerText ? ` · ${row.correctAnswerText}` : ''}
+                </p>
+                <p className="mt-1 text-xs font-semibold tabular-nums text-slate-800">
+                  {formatMarks(row.earned)} / {formatMarks(row.marks)} marks
+                </p>
+              </div>
+            ))}
+          </div>
+        </Card>
+      ) : null}
+
       {scorecard.problemResults && scorecard.problemResults.length > 0 ? (
         <Card className={cn('shadow-md border-slate-200', compact ? 'p-4' : 'p-6')}>
           <h3 className="text-lg font-bold text-slate-900 mb-4">Problem-wise marks</h3>
@@ -200,7 +230,11 @@ export function ElevateXScorecardView({ scorecard, compact, className }: Elevate
                       Tests {p.passedTests}/{p.totalTests || '—'}
                     </span>
                     <span className="tabular-nums">{formatScorePercentLabel(p.percent)}</span>
+                    {p.language ? <span>Language: {p.language}</span> : null}
                   </div>
+                  <pre className="mt-3 max-h-64 overflow-auto rounded-md bg-slate-950 p-3 text-xs text-slate-100 whitespace-pre-wrap">
+                    {p.sourceCode?.trim() ? p.sourceCode : 'No program submitted.'}
+                  </pre>
                 </div>
               );
             })}

@@ -14,7 +14,10 @@ import { formatDbError } from '@/lib/utils';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { ElevateXScorecardView } from '@/components/placement/elevatex-scorecard-view';
+import { OpenLinkReportView } from '@/components/placement/open-link-report-view';
 import { downloadElevateXScorecardPdf } from '@/lib/placement/elevatex-scorecard-pdf';
+import { downloadOpenLinkReportPdf } from '@/lib/placement/open-link-report-pdf';
+import { isOpenLinkScorecard } from '@/lib/placement/open-link-report';
 import type { PlacementScorecard } from '@/lib/placement/types';
 import { AdminPageHeader } from '@/components/admin/admin-page-header';
 import { downloadFilteredUsersExcel } from '@/lib/admin/export-admin-lists-xlsx';
@@ -1250,27 +1253,38 @@ export default function UsersManagementPage() {
                   <div className="space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <p className="text-sm text-gray-600">
-                        ElevateX full scorecard — section breakdown, readiness, and recommendations.
+                        {isOpenLinkScorecard(elevatexScorecard)
+                          ? 'Open-link question report — each MCQ answer and the coding evaluation parameters.'
+                          : 'ElevateX full scorecard — section breakdown, readiness, and recommendations.'}
                       </p>
                       {elevatexScorecard ? (
                         <Button
                           size="sm"
                           className="bg-[#1e3a5f] hover:bg-[#16304f]"
                           onClick={() =>
-                            downloadElevateXScorecardPdf(
-                              elevatexScorecard,
-                              `elevatex-${selectedReport.student.email.replace(/[^a-zA-Z0-9]/g, '_')}-${selectedAttempt.id}.pdf`,
-                            )
+                            isOpenLinkScorecard(elevatexScorecard)
+                              ? downloadOpenLinkReportPdf(
+                                  elevatexScorecard,
+                                  `open-link-${selectedReport.student.email.replace(/[^a-zA-Z0-9]/g, '_')}-${selectedAttempt.id}.pdf`,
+                                )
+                              : downloadElevateXScorecardPdf(
+                                  elevatexScorecard,
+                                  `elevatex-${selectedReport.student.email.replace(/[^a-zA-Z0-9]/g, '_')}-${selectedAttempt.id}.pdf`,
+                                )
                           }
                         >
-                          Download scorecard (PDF)
+                          Download report (PDF)
                         </Button>
                       ) : null}
                     </div>
                     {scorecardLoading ? (
                       <Card className="p-8 text-center text-gray-600">Loading ElevateX scorecard…</Card>
                     ) : elevatexScorecard ? (
-                      <ElevateXScorecardView scorecard={elevatexScorecard} compact />
+                      isOpenLinkScorecard(elevatexScorecard) ? (
+                        <OpenLinkReportView scorecard={elevatexScorecard} compact />
+                      ) : (
+                        <ElevateXScorecardView scorecard={elevatexScorecard} compact />
+                      )
                     ) : (
                       <Card className="p-6 text-center text-amber-900 bg-amber-50 border-amber-200">
                         <p className="font-medium">ElevateX scorecard not stored for this attempt</p>

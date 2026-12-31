@@ -22,6 +22,7 @@ import {
   currentElevateXScheduleId,
   fetchElevateXAttemptStatus,
   getElevateXTestId,
+  openLinkAnswersFromSession,
   saveElevateXProgress,
   sessionFromStatus,
   submitElevateXAttempt,
@@ -88,6 +89,8 @@ export default function PlacementTakePage() {
   const [submitting, setSubmitting] = useState(false);
   const [blocked, setBlocked] = useState(false);
   const [proctorReady, setProctorReady] = useState(false);
+  const [cameraRequired, setCameraRequired] = useState(true);
+  const retakeRef = useRef<string | undefined>(undefined);
   const [proctorSessionId, setProctorSessionId] = useState('');
   const [showSubmitConfirm, setShowSubmitConfirm] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -125,7 +128,7 @@ export default function PlacementTakePage() {
     testId: elevateXTestId,
     sessionId: proctorSessionId,
     enabled: proctorActive && Boolean(proctorSessionId),
-    requireCamera: true,
+    requireCamera: cameraRequired,
     videoRef: proctorVideoRef,
     attemptIdRef: liveAttemptIdRef,
     onMaxViolations: () => {
@@ -166,6 +169,9 @@ export default function PlacementTakePage() {
         router.replace('/exams');
         return;
       }
+      retakeRef.current = status.retake;
+      const needsCamera = status.cameraRequired !== false;
+      setCameraRequired(needsCamera);
 
       const expired = deriveGlobalTimeLeftSec(loaded) <= 0;
       // Without any trace of this device, send the student through camera consent first.
@@ -242,6 +248,7 @@ export default function PlacementTakePage() {
   useEffect(() => {
     if (!hydrated || !liveAttemptIdRef.current) return;
 
+    let lastSaved = '';
     const reportProgress = async () => {
       const current = sessionRef.current;
       if (progressInFlightRef.current || finalRef.current || !current) return;
@@ -254,12 +261,17 @@ export default function PlacementTakePage() {
           scorePercent = 0;
         }
         const forced = Boolean(proctorSummaryRef.current);
+        // Autosave answers so a full report exists even if this browser never submits.
+        const openLink = openLinkAnswersFromSession(current);
+        const snapshot = openLink ? JSON.stringify(openLink) : '';
         const result = await saveElevateXProgress({
+          ...(openLink && snapshot !== lastSaved ? { openLink } : {}),
           attemptId: liveAttemptIdRef.current,
           scorePercent,
           currentSectionIndex: current.currentSectionIndex,
           proctor: proctorSnapshot(proctorSessionIdRef.current, forced ? 'proctor_violations' : '', forced),
         });
+        if (result.saved) lastSaved = snapshot;
         if (result.completed && !submitGuardRef.current) {
           finalRef.current = true;
           clearAttemptDraft(liveAttemptIdRef.current);
@@ -358,14 +370,8 @@ export default function PlacementTakePage() {
         const answers = encodeElevateXScorecardAnswers(scorecard, {
           __proctor: (forced ?? proctorSnapshot(proctorSessionIdRef.current, reason)) as unknown as Record<string, unknown>,
         });
-        if (current.candidate.openLinkPaper || current.fixedMcqs?.length) {
-          const technical = current.sectionStates.technical;
-          const programming = current.sectionStates.programming;
-          answers.__openLink = {
-            mcqAnswers: technical?.kind === 'technical' ? technical.mcq?.answers ?? {} : {},
-            coding: programming?.kind === 'coding' ? programming.submissions : {},
-          };
-        }
+        const openLink = openLinkAnswersFromSession(current);
+        if (openLink) answers.__openLink = openLink;
         const result = await submitElevateXAttempt(liveAttemptIdRef.current, answers, reason);
         if (!result.ok) {
           setSignedOut(Boolean(result.signedOut));
@@ -377,7 +383,11 @@ export default function PlacementTakePage() {
         clearPlacementDrafts(scorecard.candidate.hallTicket);
         clearPlacementProctorSessionId();
         setShowSubmitConfirm(false);
-        router.replace(`/placement/result/${result.attemptId}`);
+        router.replace(
+          retakeRef.current
+            ? `/placement/result/${result.attemptId}?scheduleId=${encodeURIComponent(currentElevateXScheduleId())}`
+            : `/placement/result/${result.attemptId}`,
+        );
       } catch (err) {
         console.error('[placement/take] submit', err);
         restoreSubmitAfterFailure('Submit failed. Your answers are saved on this device. Please try again.', false);
@@ -435,7 +445,16 @@ export default function PlacementTakePage() {
   ) => sections.every((s) => states[s.id as PlacementSectionId]?.completed);
 
   const handleMarkSectionDone = () => {
-    let shouldPromptSubmit = false;
+    // Decided outside the updater, which React may run later.
+    const current = sessionRef.current ?? session;
+    const shouldPromptSubmit =
+      current != null &&
+      activePlacementSectionsForSession(current).every(
+        (s, i) =>
+          i === current.currentSectionIndex ||
+          i < current.currentSectionIndex ||
+          current.sectionStates[s.id as PlacementSectionId]?.completed,
+      );
     setSession((prev) => {
       if (!prev) return prev;
       const sections = activePlacementSectionsForSession(prev);
@@ -449,7 +468,6 @@ export default function PlacementTakePage() {
       };
 
       if (allSectionsComplete(updatedStates)) {
-        shouldPromptSubmit = true;
         return { ...prev, sectionStates: updatedStates };
       }
 
@@ -462,7 +480,6 @@ export default function PlacementTakePage() {
       }
 
       if (nextIndex >= sections.length) {
-        shouldPromptSubmit = true;
         return { ...prev, sectionStates: updatedStates };
       }
 
@@ -595,7 +612,7 @@ export default function PlacementTakePage() {
         }
       } else if (cfg.kind === 'coding' && state?.kind === 'coding') {
         total += state.problems.length;
-        answered += Object.keys(state.submissions).length;
+        answered += Object.values(state.submissions).filter((row) => row.sourceCode?.trim()).length;
       } else if (cfg.kind === 'speaking' && state?.kind === 'speaking') {
         total += SPEAKING_TASKS.length;
         answered += state.responses.length;
@@ -659,6 +676,8 @@ export default function PlacementTakePage() {
   }
 
   const dept = findDepartment(session.candidate.departmentId);
+  const customPaper = session.candidate.customPaper;
+  const openLink = Boolean(session.candidate.openLinkPaper || session.fixedMcqs?.length);
   const sectionsDoneCount = activeSections.filter(
     (s) => session.sectionStates[s.id as PlacementSectionId]?.completed,
   ).length;
@@ -666,13 +685,13 @@ export default function PlacementTakePage() {
 
   return (
     <>
-    {!cameraReady && (
+    {cameraRequired && !cameraReady && (
       <div className="fixed inset-0 z-[9999] grid place-content-center bg-white p-8" role="alert">
         <p>{cameraError || 'Connecting camera and microphone…'}</p>
         <Button type="button" onClick={() => void startCamera()}>Retry devices</Button>
       </div>
     )}
-    <div inert={!cameraReady} className="min-h-screen bg-slate-50 select-none">
+    <div inert={cameraRequired && !cameraReady} className="min-h-screen bg-slate-50 select-none">
       <header className="sticky top-0 z-30 bg-gradient-to-r from-fuchsia-600 via-purple-600 to-indigo-600 text-white border-b border-white/10 shadow-lg">
         <div className="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-3 min-w-0">
@@ -684,7 +703,7 @@ export default function PlacementTakePage() {
                 {session.candidate.collegeName ?? 'Campus assessment'}
               </p>
               <h1 className="text-lg sm:text-xl font-black tracking-tight bg-gradient-to-r from-white via-fuchsia-100 to-cyan-200 bg-clip-text text-transparent truncate">
-                {PLACEMENT_EXAM_NAME}
+                {(customPaper && session.candidate.examName) || PLACEMENT_EXAM_NAME}
               </h1>
             </div>
           </div>
@@ -735,11 +754,13 @@ export default function PlacementTakePage() {
           faceNotVisible={faceNotVisible}
           autoSubmitTriggered={autoSubmitTriggered}
           onEnterFullscreen={() => void enterFullscreen()}
-            onVideoMount={() => {
-              void startCamera().catch(() => {
-                /* handled inside hook */
-              });
-            }}
+          hideCamera={!cameraRequired}
+          onVideoMount={() => {
+            if (!cameraRequired) return;
+            void startCamera().catch(() => {
+              /* handled inside hook */
+            });
+          }}
         />
       ) : null}
 
@@ -767,7 +788,7 @@ export default function PlacementTakePage() {
                       .filter(Boolean)
                       .join(' · ')
                 : state?.kind === 'coding'
-                  ? `${Object.keys(state.submissions).length}/${state.problems.length}`
+                  ? `${Object.values(state.submissions).filter((row) => row.sourceCode?.trim()).length}/${state.problems.length}`
                 : state?.kind === 'speaking'
                   ? `${state.responses.length}/${SPEAKING_TASKS.length}`
                   : '';
@@ -849,9 +870,10 @@ export default function PlacementTakePage() {
             <PlacementCodingSection
               problems={sectionState.problems}
               submissions={sectionState.submissions}
-              defaultLanguage={session.candidate.programmingDefaultLanguage ?? 'c'}
-              allowedLanguages={session.fixedMcqs?.length ? ['c', 'cpp', 'java', 'python'] : undefined}
-              sectionTitle={session.fixedMcqs?.length ? 'Section B · Programming' : 'C Language Coding'}
+              defaultLanguage={customPaper?.languages[0] ?? session.candidate.programmingDefaultLanguage ?? 'c'}
+              allowedLanguages={customPaper ? customPaper.languages : openLink ? ['c', 'java', 'python'] : undefined}
+              sectionTitle={openLink ? currentSection.name : 'C Language Coding'}
+              keepDrafts={openLink}
               onSubmissionChange={saveCodingSubmission}
             />
           ) : sectionState?.kind === 'speaking' ? (
@@ -902,7 +924,7 @@ export default function PlacementTakePage() {
           <Card className="w-full max-w-md bg-white border-slate-200 shadow-xl">
             <div className="p-6">
               <h2 className="text-xl font-bold text-gray-900 mb-4">
-                {locked ? (proctorSummaryRef.current ? 'Exam ended by proctoring' : 'Submitting your exam') : 'Submit ElevateX test?'}
+                {locked ? (proctorSummaryRef.current ? 'Exam ended by proctoring' : 'Submitting your exam') : customPaper ? 'Submit this exam?' : 'Submit ElevateX test?'}
               </h2>
               <div className="space-y-2 mb-6 text-sm text-gray-600">
                 <p>
@@ -912,6 +934,7 @@ export default function PlacementTakePage() {
                   </span>
                 </p>
                 <p>Once submitted, you cannot change your answers.</p>
+                {retakeRef.current === 'used' ? <p className="font-semibold text-gray-900">This is your second attempt. Only this result will count.</p> : null}
                 {submitError ? (
                   <p className="text-red-700 font-medium rounded-md bg-red-50 border border-red-200 px-3 py-2">
                     {submitError}

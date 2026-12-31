@@ -29,6 +29,14 @@ export type LiveBoardEntry = {
   submitted_at: string | null;
   updated_at: string;
   rank: number;
+  /** Open-link exams only. */
+  branch?: string;
+  camera_required?: boolean | null;
+  started_at?: string | null;
+  attempt_number?: number;
+  grading_pending?: boolean;
+  answered?: number;
+  programs?: number;
 };
 
 export type LiveExamBoard = {
@@ -39,6 +47,7 @@ export type LiveExamBoard = {
   in_progress_count: number;
   highest_score: number;
   top_scorer: Pick<LiveBoardEntry, 'student_name' | 'roll_number' | 'score'> | null;
+  open_link?: { exam_id: string; has_no_camera_link: boolean; joined: number; mcq_count: number; program_count: number };
 };
 
 /** Student currently in an exam (not yet submitted), tagged with which live test. */

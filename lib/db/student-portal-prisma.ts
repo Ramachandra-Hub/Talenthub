@@ -130,7 +130,7 @@ export async function buildStudentPortalFromPrisma(userId: string, email: string
 
   const rollNumber = rollNumberFromUser(email ?? profile.email ?? '', null);
   const { openLinkRequestIds, joinedOpenLinkRequestIds } =
-    await getOpenLinkRequestVisibility(rollNumber);
+    await getOpenLinkRequestVisibility(rollNumber, userId);
 
   const schedulesForPartition: ExamScheduleRow[] = [];
   for (const schedule of schedules) {

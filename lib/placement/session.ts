@@ -8,6 +8,7 @@ import {
 } from '@/lib/placement/config';
 import { PROGRAMMING_SECTION_PROBLEM_COUNT } from '@/lib/placement/elevatex-exam-config';
 import { buildPlacementQuestions } from '@/lib/placement/question-banks';
+import { customCodingDescription, customMcqDescription, customSectionName } from '@/lib/exams/custom-open-paper';
 import type {
   PlacementCandidate,
   PlacementSectionId,
@@ -138,6 +139,7 @@ export function repairPlacementSession(session: PlacementSession): PlacementSess
     programmingProblems: session.programmingProblemBank ?? [],
     fixedMcqs: session.fixedMcqs,
     programmingCount: session.fixedMcqs?.length ? session.programmingProblemBank?.length : undefined,
+    keepProgramIds: Boolean(session.candidate.openLinkPaper || session.fixedMcqs?.length),
   });
   const sectionStates = { ...session.sectionStates };
   let changed = false;
@@ -299,6 +301,7 @@ export function buildPlacementSession(
     programmingProblems: programmingBank,
     fixedMcqs: options.fixedMcqs,
     programmingCount: options.programmingCount,
+    keepProgramIds: Boolean(candidate.openLinkPaper || options.fixedMcqs?.length),
   });
   const sectionStates: Partial<Record<PlacementSectionId, PlacementSectionState>> = {};
 
@@ -507,6 +510,23 @@ export function activePlacementSectionsForSession(session: PlacementSession) {
         : defaultEnabledPlacementSectionIds();
   const sections = getActivePlacementSections(ids);
   if (!session.candidate.openLinkPaper && !session.fixedMcqs?.length) return sections;
+  const custom = session.candidate.customPaper;
+  if (custom) {
+    return sections.map((section) => {
+      const isMcq = section.id === 'technical';
+      const name = customSectionName(isMcq ? 'mcq' : 'coding', custom);
+      return {
+        ...section,
+        name,
+        short: name.split(' · ')[0]!,
+        description: isMcq ? customMcqDescription(custom) : customCodingDescription(custom),
+        marks: isMcq ? custom.mcqCount * custom.mcqMarks : custom.programMarks,
+        durationSec: resolveExamDurationSec(session.candidate),
+        questionCount: isMcq ? custom.mcqCount : custom.programCount,
+        negativeMarking: 0,
+      };
+    });
+  }
   return sections.map((section) => {
     if (section.id === 'technical') {
       return {
@@ -514,10 +534,10 @@ export function activePlacementSectionsForSession(session: PlacementSession) {
         name: 'Section A · Multiple-choice questions',
         short: 'Section A',
         description:
-          '30 multiple-choice questions. Each question has four options. Each correct answer carries 2 marks. There is no negative marking.',
-        marks: 60,
+          '25 multiple-choice questions. Each question has four options. Each correct answer carries 2 marks. There is no negative marking.',
+        marks: 50,
         durationSec: 30 * 60,
-        questionCount: 30,
+        questionCount: 25,
         negativeMarking: 0,
       };
     }
@@ -527,10 +547,10 @@ export function activePlacementSectionsForSession(session: PlacementSession) {
         name: 'Section B · Programming',
         short: 'Section B',
         description:
-          'Six programs: two Easy (10 marks), two Moderate (15 marks) and two Difficult (20 marks). Use C, C++, Java, or Python. A program earns marks only when every test case passes.',
-        marks: 90,
+          'Eight programs: three Easy (5 marks), three Moderate (15 marks) and two Difficult (20 marks). Use C, Java, or Python. Each program is evaluated with the same coding parameters: test cases, logic, complexity, edge cases, quality, stability, completion, and debugging.',
+        marks: 100,
         durationSec: 60 * 60,
-        questionCount: 6,
+        questionCount: 8,
       };
     }
     return section;
