@@ -142,8 +142,6 @@ export default function PlacementAssessmentStartPage() {
                 ? 'You have used both of your attempts.'
                 : status.retake === 'available'
                   ? 'Your first attempt has been recorded.'
-                  : status.retake === 'none'
-                    ? 'A second attempt is available only to Computer Science Engineering and CSE (Cyber Security) students.'
                     : 'Each student gets one attempt.'}
             </p>
             {status.attemptId ? (

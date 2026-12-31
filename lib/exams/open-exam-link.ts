@@ -59,8 +59,6 @@ export type OpenExamPublicInfo = {
   /** Description of an uploaded paper. Absent for the built-in paper. */
   paperSummary?: string;
   startsAt?: string;
-  /** Branches whose students may write this exam a second time. */
-  retakeBranches?: readonly string[];
 };
 
 export async function getOpenExamByToken(token: string): Promise<OpenExamPublicInfo | null> {
@@ -94,10 +92,8 @@ export async function getOpenExamByToken(token: string): Promise<OpenExamPublicI
     const custom = parseElevateXExamConfig(request?.topic)?.customPaper;
     if (custom) paperSummary = (await import('@/lib/exams/custom-open-paper')).customPaperSummary(custom);
   }
-  const retakeBranches = elevatex ? retakeBranchesForExam(exam.id) : null;
   return {
     ...(paperSummary ? { paperSummary } : {}),
-    ...(retakeBranches ? { retakeBranches } : {}),
     startsAt: exam.startTime?.toISOString(),
     title: exam.title,
     duration: exam.duration,
